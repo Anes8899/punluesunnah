@@ -1,10 +1,12 @@
+import Link from "next/link"
 import { BookOpen, FileText, Layers } from "lucide-react"
 
 import type { Book } from "@/lib/api"
 
-export function BookCard({ book }: { book: Book }) {
+// With `href`, the whole card links there (via a stretched title link, so the Source link can stay a separate <a>).
+export function BookCard({ book, href }: { book: Book; href?: string }) {
   return (
-    <article className="group flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground transition-shadow hover:shadow-md">
+    <article className="group relative flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground transition-shadow hover:shadow-md">
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-muted">
         {book.coverUrl ? (
           // Covers come from arbitrary hosts, so skip next/image's remote allowlist.
@@ -22,7 +24,15 @@ export function BookCard({ book }: { book: Book }) {
       </div>
 
       <div className="flex flex-1 flex-col gap-1 p-4">
-        <h2 className="line-clamp-2 font-medium leading-snug">{book.title}</h2>
+        <h2 className="line-clamp-2 font-medium leading-snug">
+          {href ? (
+            <Link href={href} className="after:absolute after:inset-0 focus-visible:outline-none">
+              {book.title}
+            </Link>
+          ) : (
+            book.title
+          )}
+        </h2>
         <p className="text-sm text-muted-foreground">
           {book.author || "Unknown author"}
         </p>
@@ -37,7 +47,7 @@ export function BookCard({ book }: { book: Book }) {
               href={book.sourceFileUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 hover:text-foreground"
+              className="relative z-10 inline-flex items-center gap-1 hover:text-foreground"
             >
               <FileText className="size-3.5" />
               Source

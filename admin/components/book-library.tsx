@@ -10,9 +10,12 @@ const grid = "grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-
 export async function BookLibrary({
   title,
   category,
+  linkBooks = false,
 }: {
   title: string
   category: BookCategory
+  // Link each card to /<category>/<id>; only for categories that have a book page.
+  linkBooks?: boolean
 }) {
   let books: Book[] = []
   let error: string | null = null
@@ -49,7 +52,7 @@ export async function BookLibrary({
       ) : (
         <div className={grid}>
           {books.map((book) => (
-            <BookCard key={book._id} book={book} />
+            <BookCard key={book._id} book={book} href={linkBooks ? `/${category}/${book._id}` : undefined} />
           ))}
         </div>
       )}

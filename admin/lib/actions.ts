@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 
-import { API_URL, type BookCategory } from "@/lib/api"
+import { API_URL, type BookCategory, type Section } from "@/lib/api"
 
 export type UploadState = { ok: boolean; error?: string }
 
@@ -24,5 +24,34 @@ export async function uploadBook(category: BookCategory, formData: FormData): Pr
   }
 
   revalidatePath(`/${category}`)
+  return { ok: true }
+}
+
+export type SectionInput = Omit<Section, "id">
+
+export async function updateSection(
+  category: BookCategory,
+  bookId: string,
+  chapterId: number,
+  sectionId: string,
+  input: SectionInput,
+): Promise<UploadState> {
+  const path = `/${category}/${encodeURIComponent(bookId)}`
+  try {
+    const res = await fetch(`${API_URL}${path}/chapters/${chapterId}/sections/${encodeURIComponent(sectionId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      return { ok: false, error: body?.error ?? `Save failed with ${res.status}` }
+    }
+  } catch {
+    return { ok: false, error: "Couldn't reach the back-end" }
+  }
+
+  // The book page and every section page under it read the same book.
+  revalidatePath(`/${category}/[bookId]`, "layout")
   return { ok: true }
 }
