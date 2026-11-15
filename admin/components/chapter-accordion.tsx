@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ChevronLeft, Folder, FolderOpenDot } from "lucide-react"
+import { ChevronLeft, FileText, Folder, FolderOpenDot } from "lucide-react"
 
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
 import type { Chapter, Section } from "@/lib/api"
@@ -57,7 +57,6 @@ function SectionLink({ href, section }: { href: string; section: Section }) {
       href={href}
       className="flex items-center gap-3 px-4 py-3 text-right text-xl font-semibold no-underline! hover:bg-muted/50"
     >
-      <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
       <span className="flex flex-1 flex-col gap-1">
         <span>{section.title}</span>
         {section.titleKm && (
@@ -66,6 +65,9 @@ function SectionLink({ href, section }: { href: string; section: Section }) {
           </span>
         )}
       </span>
+      {/* Right of the title, mirroring the chapter row's folder + arrow. */}
+      <FileText className="size-5 shrink-0 text-muted-foreground" />
+      {/* <ChevronLeft className="size-4 shrink-0 text-muted-foreground" /> */}
     </Link>
   )
 }
