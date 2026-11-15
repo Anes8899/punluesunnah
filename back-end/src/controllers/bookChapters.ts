@@ -1,6 +1,4 @@
-import type { Response } from "express";
-import { isValidObjectId, type Types } from "mongoose";
-import { Book } from "../models/Book";
+import type { Types } from "mongoose";
 import { Chapter } from "../models/Chapter";
 import { parseSections, type ChapterData, type Section } from "../services/chapters.service";
 
@@ -31,11 +29,19 @@ export const parseChapters = (raw: unknown): ChapterData[] | null => {
 
 type StoredChapter = { chapterNumber: number; title: string; sections: Section[] };
 
-// The API shape of a chapter: { id, title, sections: [{ id, title, definitions, paragraphs }] }.
-const toChapterJson = (c: StoredChapter) => ({
+// The API shape of a chapter: { id, title, sections: [{ id, title, titleKm, definitions, paragraphs, paragraphsKm }] }.
+// Khmer fields are filled in here because .lean() skips schema defaults on documents saved before they existed.
+export const toChapterJson =(c: StoredChapter) => ({
   id: c.chapterNumber,
   title: c.title,
-  sections: c.sections.map(({ id, title, definitions, paragraphs }) => ({ id, title, definitions, paragraphs })),
+  sections: c.sections.map((s) => ({
+    id: s.id,
+    title: s.title,
+    titleKm: s.titleKm ?? "",
+    definitions: s.definitions.map((d) => ({ term: d.term, text: d.text, termKm: d.termKm ?? "", textKm: d.textKm ?? "" })),
+    paragraphs: s.paragraphs,
+    paragraphsKm: s.paragraphs.map((_, i) => s.paragraphsKm?.[i] ?? ""),
+  })),
 });
 
 export const saveChapters = async (bookId: Types.ObjectId, chapters: ChapterData[]) => {
@@ -43,43 +49,4 @@ export const saveChapters = async (bookId: Types.ObjectId, chapters: ChapterData
     chapters.map((c, i) => ({ book: bookId, chapterNumber: i + 1, title: c.title, sections: c.sections })),
   );
   return created.map(toChapterJson);
-};
-
-const findBook = (category: string, bookId: string) =>
-  isValidObjectId(bookId) ? Book.findOne({ _id: bookId, category }).lean() : null;
-
-// A book plus its chapters, each with its sections.
-export const sendBookWithChapters = async (category: string, bookId: string, res: Response): Promise<void> => {
-  const book = await findBook(category, bookId);
-  if (!book) {
-    res.status(404).json({ error: "Book not found" });
-    return;
-  }
-  const chapters = await Chapter.find({ book: book._id }).sort({ chapterNumber: 1 }).lean();
-  res.json({
-    ...book,
-    chapterCount: chapters.length,
-    chapters: chapters.map(toChapterJson),
-  });
-};
-
-// One chapter with its sections, plus prev/next chapter orders (null at the ends).
-export const sendChapter = async (category: string, bookId: string, order: string, res: Response): Promise<void> => {
-  const book = await findBook(category, bookId);
-  const chapterNumber = Number(order);
-  const chapter =
-    book && Number.isInteger(chapterNumber)
-      ? await Chapter.findOne({ book: book._id, chapterNumber }).lean()
-      : null;
-  if (!book || !chapter) {
-    res.status(404).json({ error: "Chapter not found" });
-    return;
-  }
-  const total = await Chapter.countDocuments({ book: book._id });
-  res.json({
-    ...toChapterJson(chapter),
-    bookId: book._id,
-    prev: chapterNumber > 1 ? chapterNumber - 1 : null,
-    next: chapterNumber < total ? chapterNumber + 1 : null,
-  });
 };

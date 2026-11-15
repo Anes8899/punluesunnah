@@ -1,0 +1,820 @@
+openapi: 3.1.0
+info:
+  title: Punluesunnah API
+  version: 0.1.0
+  description: |
+    Back-end API for Punluesunnah: Islamic library books (aqidah, akhlaq, ...),
+    with chapters parsed into sections, definitions and paragraphs, plus Khmer
+    (`*Km`) translations added by editors.
+
+    **Status of endpoints.** Only `health`, `aqidah` (full CRUD) and the akhlaq
+    list/create endpoints are implemented. Every other endpoint is a placeholder
+    that currently returns `501 Not Implemented`; its request/response shapes are
+    not defined yet and are marked as such below.
+
+    **Auth.** The API has no authentication. All endpoints, including writes, are public.
+
+    **Errors.** Handled errors return JSON `{ "error": "<message>" }`. Unhandled
+    errors (for example a database failure in an endpoint without its own error
+    handling) fall through to Express's default handler and return an HTML 500 page.
+security: []  # No authentication: every endpoint is public.
+servers:
+  - url: http://localhost:4000
+    description: Local development (port from `PORT`, default 4000)
+
+tags:
+  - name: Health
+  - name: Aqidah
+    description: Aqidah books, their chapters and sections. Implemented.
+  - name: Akhlaq
+    description: Akhlaq books. List and create are implemented; the rest return 501.
+  - name: Uploads
+    description: Static files saved by book uploads.
+  - name: Books
+    description: Shared books endpoint (aqidah, figh, arabic). Not implemented.
+  - name: Hadith
+    description: Not implemented.
+  - name: Dua
+    description: Not implemented.
+  - name: Khutbah
+    description: Not implemented.
+  - name: Tazkiyah
+    description: Not implemented.
+  - name: Ustaz
+    description: Not implemented.
+  - name: Quran
+    description: Not implemented.
+  - name: Prayer
+    description: Not implemented.
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: API and database health
+      description: Returns 200 when the API and MongoDB are both up, 503 when the DB connection is not ready.
+      responses:
+        "200":
+          description: API and database are up.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+              example:
+                status: ok
+                db: connected
+                uptime: 123.45
+                timestamp: "2026-11-15T08:00:00.000Z"
+        "503":
+          description: Database is not connected.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+              example:
+                status: degraded
+                db: disconnected
+                uptime: 123.45
+                timestamp: "2026-11-15T08:00:00.000Z"
+
+  # ---------------------------------------------------------------- Aqidah
+  /aqidah:
+    get:
+      tags: [Aqidah]
+      operationId: listAqidah
+      summary: List aqidah books
+      description: Every aqidah book, newest first, with its chapter count. Not paginated.
+      responses:
+        "200":
+          description: Books, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BookSummary" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [Aqidah]
+      operationId: createAqidah
+      summary: Create an aqidah book
+      description: |
+        Creates a book and its chapters. Chapters come from `chapters` when given;
+        otherwise, if a PDF `file` is uploaded, they are extracted from the PDF.
+        With neither, the book has no chapters.
+
+        Each chapter's `content` is split into sections: lines starting with
+        الفصل / المبحث / المطلب or a number/ordinal marker (`1.`, `١-`, `أولاً:`) start a
+        section; `term: text` lines (term up to five words) become definitions; other
+        lines become paragraphs. Text before the first section heading goes into an
+        untitled section.
+
+        If creation fails part-way, the book and its chapters are removed (uploaded
+        files are kept on disk).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/CreateBookForm" }
+            encoding:
+              cover: { contentType: "image/jpeg, image/png, image/webp" }
+              file: { contentType: application/pdf }
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateBookJson" }
+            example:
+              title: الأصول الثلاثة
+              author: محمد بن عبد الوهاب
+              chapters:
+                - title: الباب الأول
+                  content: "الفصل الأول\nالعلم: معرفة الحق بدليله\nنص الفقرة"
+      responses:
+        "201":
+          description: Book created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookDetail" }
+        "400":
+          description: Missing title, malformed `chapters`, or a rejected upload.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                missingTitle: { value: { error: Title is required } }
+                badChapters: { value: { error: "chapters must be a JSON array of { title, content }" } }
+                badUpload: { value: { error: "Upload rejected: LIMIT_UNEXPECTED_FILE (cover)" } }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /aqidah/{aqidahId}:
+    parameters:
+      - $ref: "#/components/parameters/AqidahId"
+    get:
+      tags: [Aqidah]
+      operationId: getAqidah
+      summary: Get an aqidah book with all chapters
+      responses:
+        "200":
+          description: The book with every chapter and section.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookDetail" }
+        "404": { $ref: "#/components/responses/BookNotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    put:
+      tags: [Aqidah]
+      operationId: updateAqidah
+      summary: Update an aqidah book
+      description: |
+        Partial update: every field is optional and only fields sent change.
+        - `title` cannot be empty.
+        - An empty `author` clears it.
+        - A new `cover` or `file` replaces the old one, and the old file is deleted from `/uploads`.
+        - `chapters` replaces **all** chapters (section edits and translations are lost).
+        - A new `file` with no `chapters` rebuilds all chapters from the PDF.
+
+        On any error the newly uploaded files are deleted and the book is unchanged
+        (except that a failure after saving fields but while rewriting chapters is not rolled back).
+      requestBody:
+        required: false
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/UpdateBookForm" }
+            encoding:
+              cover: { contentType: "image/jpeg, image/png, image/webp" }
+              file: { contentType: application/pdf }
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateBookJson" }
+            example:
+              title: الأصول الثلاثة وأدلتها
+              author: ""
+      responses:
+        "200":
+          description: The updated book with its chapters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookDetail" }
+        "400":
+          description: Empty title, malformed `chapters`, or a rejected upload.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                emptyTitle: { value: { error: Title cannot be empty } }
+                badChapters: { value: { error: "chapters must be a JSON array of { title, content }" } }
+        "404": { $ref: "#/components/responses/BookNotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    delete:
+      tags: [Aqidah]
+      operationId: deleteAqidah
+      summary: Delete an aqidah book
+      description: Removes the book, all its chapters and its uploaded cover and PDF. Not reversible.
+      responses:
+        "204":
+          description: Deleted.
+        "404": { $ref: "#/components/responses/BookNotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /aqidah/{aqidahId}/chapters/{order}:
+    parameters:
+      - $ref: "#/components/parameters/AqidahId"
+      - $ref: "#/components/parameters/ChapterOrder"
+    get:
+      tags: [Aqidah]
+      operationId: getAqidahChapter
+      summary: Get one chapter
+      description: One chapter with its sections, plus previous/next chapter numbers (`null` at the ends).
+      responses:
+        "200":
+          description: The chapter.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChapterPage" }
+        "404":
+          description: Book or chapter not found (including a non-integer `order`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: Chapter not found }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /aqidah/{aqidahId}/chapters/{order}/sections/{sectionId}:
+    parameters:
+      - $ref: "#/components/parameters/AqidahId"
+      - $ref: "#/components/parameters/ChapterOrder"
+      - name: sectionId
+        in: path
+        required: true
+        description: Section id, `"<chapter>.<section>"`.
+        schema: { type: string, example: "1.2" }
+    put:
+      tags: [Aqidah]
+      operationId: updateAqidahSection
+      summary: Replace a section's text and Khmer translation
+      description: |
+        Replaces the section's title, definitions and paragraphs (Arabic and Khmer).
+        All values are trimmed. `paragraphsKm[i]` translates `paragraphs[i]`; a
+        paragraph whose Arabic text is empty is dropped along with its translation.
+        Definitions with an empty `term` or `text` are dropped.
+        `title` must be non-empty: untitled sections are chapter intros and cannot be edited here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SectionUpdate" }
+            example:
+              title: الفصل الأول
+              titleKm: ជំពូកទី១
+              definitions:
+                - term: العلم
+                  text: معرفة الحق بدليله
+                  termKm: ចំណេះដឹង
+                  textKm: ""
+              paragraphs: [نص الفقرة]
+              paragraphsKm: [""]
+      responses:
+        "200":
+          description: The updated section.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Section" }
+        "400":
+          description: Body does not match the expected shape.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error: "Body must be { title, titleKm?, definitions: [{ term, text, termKm?, textKm? }], paragraphs: [string], paragraphsKm?: [string] }"
+        "404":
+          description: Book, chapter or section not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: Section not found }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ---------------------------------------------------------------- Akhlaq
+  /akhlaq:
+    get:
+      tags: [Akhlaq]
+      operationId: listAkhlaq
+      summary: List akhlaq books
+      description: Every akhlaq book, newest first, with its chapter count. Not paginated.
+      responses:
+        "200":
+          description: Books, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BookSummary" }
+        "500": { $ref: "#/components/responses/UnhandledError" }
+    post:
+      tags: [Akhlaq]
+      operationId: createAkhlaq
+      summary: Create an akhlaq book
+      description: Creates a book record only. Chapters are not parsed; `chapterCount` is always 0.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { $ref: "#/components/schemas/BookFieldsForm" }
+            encoding:
+              cover: { contentType: "image/jpeg, image/png, image/webp" }
+              file: { contentType: application/pdf }
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                author: { type: string }
+      responses:
+        "201":
+          description: Book created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookSummary" }
+        "400":
+          description: Missing title or a rejected upload.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: Title is required }
+        "500": { $ref: "#/components/responses/UnhandledError" }
+
+  /akhlaq/references:
+    get:
+      tags: [Akhlaq]
+      operationId: listAkhlaqReferences
+      summary: List akhlaq references (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /akhlaq/{virtueId}:
+    parameters:
+      - { name: virtueId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [Akhlaq]
+      operationId: getAkhlaq
+      summary: Get an akhlaq entry (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+    put:
+      tags: [Akhlaq]
+      operationId: updateAkhlaq
+      summary: Update an akhlaq entry (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+    delete:
+      tags: [Akhlaq]
+      operationId: deleteAkhlaq
+      summary: Delete an akhlaq entry (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  # ---------------------------------------------------------------- Uploads
+  /uploads/{filename}:
+    get:
+      tags: [Uploads]
+      operationId: getUpload
+      summary: Download an uploaded file
+      description: Serves files saved by book uploads. Use the `coverUrl` / `sourceFileUrl` paths returned on books.
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          description: Generated file name, `<uuid>.<ext>`.
+          schema: { type: string, example: 3f2c9a1e-5b6d-4e8f-9a0b-1c2d3e4f5a6b.pdf }
+      responses:
+        "200":
+          description: The file.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            application/pdf: { schema: { type: string, format: binary } }
+        "404":
+          description: No such file.
+
+  # ---------------------------------------------------------------- Not implemented
+  /books:
+    get:
+      tags: [Books]
+      operationId: listBooks
+      summary: List books (not implemented)
+      description: Planned to cover aqidah, figh and arabic books in one shape.
+      parameters:
+        - name: subject
+          in: query
+          required: false
+          description: Planned filter.
+          schema: { type: string, enum: [aqidah, figh, arabic] }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /books/{bookKey}:
+    get:
+      tags: [Books]
+      operationId: getBook
+      summary: Get a book (not implemented)
+      parameters:
+        - $ref: "#/components/parameters/BookKey"
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /books/{bookKey}/lessons/{lessonId}:
+    get:
+      tags: [Books]
+      operationId: getLesson
+      summary: Get a lesson (not implemented)
+      parameters:
+        - $ref: "#/components/parameters/BookKey"
+        - { name: lessonId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /hadiths:
+    get:
+      tags: [Hadith]
+      operationId: listHadiths
+      summary: List hadiths (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /hadiths/{hadithId}:
+    get:
+      tags: [Hadith]
+      operationId: getHadith
+      summary: Get a hadith (not implemented)
+      parameters:
+        - { name: hadithId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /duas:
+    get:
+      tags: [Dua]
+      operationId: listDuas
+      summary: List duas (not implemented)
+      parameters:
+        - name: category
+          in: query
+          required: false
+          description: Planned category slug filter.
+          schema: { type: string }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /duas/categories:
+    get:
+      tags: [Dua]
+      operationId: listDuaCategories
+      summary: List dua categories (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /duas/categories/{slug}:
+    get:
+      tags: [Dua]
+      operationId: listDuasByCategory
+      summary: List duas in a category (not implemented)
+      description: Same as `GET /duas?category={slug}`.
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /duas/{duaId}:
+    get:
+      tags: [Dua]
+      operationId: getDua
+      summary: Get a dua (not implemented)
+      parameters:
+        - { name: duaId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /khutbahs:
+    get:
+      tags: [Khutbah]
+      operationId: listKhutbahs
+      summary: List khutbahs (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /khutbahs/topics:
+    get:
+      tags: [Khutbah]
+      operationId: listKhutbahTopics
+      summary: List khutbah topics (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /khutbahs/{khutbahId}:
+    get:
+      tags: [Khutbah]
+      operationId: getKhutbah
+      summary: Get a khutbah (not implemented)
+      parameters:
+        - { name: khutbahId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /tazkiyah:
+    get:
+      tags: [Tazkiyah]
+      operationId: listTazkiyah
+      summary: List tazkiyah topics (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /tazkiyah/{topicId}:
+    get:
+      tags: [Tazkiyah]
+      operationId: getTazkiyah
+      summary: Get a tazkiyah topic (not implemented)
+      parameters:
+        - { name: topicId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /ustaz:
+    get:
+      tags: [Ustaz]
+      operationId: listUstaz
+      summary: List ustaz (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /ustaz/{ustazId}:
+    get:
+      tags: [Ustaz]
+      operationId: getUstaz
+      summary: Get an ustaz (not implemented)
+      parameters:
+        - { name: ustazId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /quran/chapters:
+    get:
+      tags: [Quran]
+      operationId: listQuranChapters
+      summary: List surahs (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /quran/chapters/{chapterId}/verses:
+    get:
+      tags: [Quran]
+      operationId: getQuranVerses
+      summary: Get a surah's verses (not implemented)
+      parameters:
+        - { name: chapterId, in: path, required: true, schema: { type: string } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+  /prayer-times:
+    get:
+      tags: [Prayer]
+      operationId: getPrayerTimes
+      summary: Prayer times for a location (not implemented)
+      parameters:
+        - { name: lat, in: query, required: false, description: Planned latitude., schema: { type: number } }
+        - { name: lng, in: query, required: false, description: Planned longitude., schema: { type: number } }
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+  /prayer-times/hijri:
+    get:
+      tags: [Prayer]
+      operationId: getHijriDate
+      summary: Current Hijri date (not implemented)
+      responses:
+        "501": { $ref: "#/components/responses/NotImplemented" }
+
+components:
+  parameters:
+    AqidahId:
+      name: aqidahId
+      in: path
+      required: true
+      description: Book id (MongoDB ObjectId). An invalid id returns 404.
+      schema: { $ref: "#/components/schemas/ObjectId" }
+    ChapterOrder:
+      name: order
+      in: path
+      required: true
+      description: Chapter number, starting at 1.
+      schema: { type: integer, minimum: 1, example: 1 }
+    BookKey:
+      name: bookKey
+      in: path
+      required: true
+      description: Planned key `<subject>-<id>`, since `id` alone collides between subjects.
+      schema: { type: string, example: aqidah-1 }
+
+  responses:
+    NotImplemented:
+      description: Endpoint exists but is not implemented yet.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Not implemented }
+    BookNotFound:
+      description: No aqidah book with this id (or the id is not a valid ObjectId).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Book not found }
+    ServerError:
+      description: Unexpected server or database error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnhandledError:
+      description: Unexpected error, returned by Express's default handler as an HTML page.
+      content:
+        text/html:
+          schema: { type: string }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+
+    ObjectId:
+      type: string
+      pattern: "^[0-9a-fA-F]{24}$"
+      example: 6752a1f0c3e4b5a6d7e8f901
+
+    Health:
+      type: object
+      required: [status, db, uptime, timestamp]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        db: { type: string, enum: [connected, disconnected] }
+        uptime: { type: number, description: Process uptime in seconds. }
+        timestamp: { type: string, format: date-time }
+
+    Book:
+      type: object
+      required: [_id, category, title, createdAt, updatedAt]
+      properties:
+        _id: { $ref: "#/components/schemas/ObjectId" }
+        category: { type: string, example: aqidah }
+        title: { type: string }
+        author: { type: string, description: Omitted when not set. }
+        coverUrl:
+          type: string
+          description: Path to the cover image under `/uploads`. Omitted when there is none.
+          example: /uploads/3f2c9a1e-5b6d-4e8f-9a0b-1c2d3e4f5a6b.jpg
+        sourceFileUrl:
+          type: string
+          description: Path to the source PDF under `/uploads`. Omitted when there is none.
+          example: /uploads/8a7b6c5d-4e3f-2a1b-0c9d-8e7f6a5b4c3d.pdf
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        __v: { type: integer, description: Mongoose version key. }
+
+    BookSummary:
+      allOf:
+        - $ref: "#/components/schemas/Book"
+        - type: object
+          required: [chapterCount]
+          properties:
+            chapterCount: { type: integer, minimum: 0 }
+
+    BookDetail:
+      allOf:
+        - $ref: "#/components/schemas/BookSummary"
+        - type: object
+          required: [chapters]
+          properties:
+            chapters:
+              type: array
+              description: Chapters ordered by number.
+              items: { $ref: "#/components/schemas/Chapter" }
+
+    Chapter:
+      type: object
+      required: [id, title, sections]
+      properties:
+        id: { type: integer, description: "Chapter number, starting at 1.", example: 1 }
+        title: { type: string }
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/Section" }
+
+    ChapterPage:
+      allOf:
+        - $ref: "#/components/schemas/Chapter"
+        - type: object
+          required: [bookId, prev, next]
+          properties:
+            bookId: { $ref: "#/components/schemas/ObjectId" }
+            prev: { type: [integer, "null"], description: "Previous chapter number, or null for the first chapter." }
+            next: { type: [integer, "null"], description: "Next chapter number, or null for the last chapter." }
+
+    Section:
+      type: object
+      description: |
+        `*Km` fields are the Khmer translation; an empty string means not translated yet.
+        `paragraphsKm` always has the same length as `paragraphs`.
+      required: [id, title, titleKm, definitions, paragraphs, paragraphsKm]
+      properties:
+        id: { type: string, description: '"<chapter>.<section>"', example: "1.1" }
+        title: { type: string, description: Empty for the text before a chapter's first section heading. }
+        titleKm: { type: string }
+        definitions:
+          type: array
+          items: { $ref: "#/components/schemas/Definition" }
+        paragraphs:
+          type: array
+          items: { type: string }
+        paragraphsKm:
+          type: array
+          items: { type: string }
+
+    Definition:
+      type: object
+      required: [term, text, termKm, textKm]
+      properties:
+        term: { type: string }
+        text: { type: string }
+        termKm: { type: string }
+        textKm: { type: string }
+
+    SectionUpdate:
+      type: object
+      required: [title, definitions, paragraphs]
+      properties:
+        title: { type: string, minLength: 1, description: Must be non-empty after trimming. }
+        titleKm: { type: string }
+        definitions:
+          type: array
+          items:
+            type: object
+            required: [term, text]
+            properties:
+              term: { type: string }
+              text: { type: string }
+              termKm: { type: string }
+              textKm: { type: string }
+        paragraphs:
+          type: array
+          items: { type: string }
+        paragraphsKm:
+          type: array
+          description: "`paragraphsKm[i]` translates `paragraphs[i]`."
+          items: { type: string }
+
+    ChapterInput:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1 }
+        content:
+          type: string
+          description: Chapter text, one line per paragraph/heading/definition. Split into sections on save.
+
+    BookFieldsForm:
+      type: object
+      properties:
+        title: { type: string }
+        author: { type: string }
+        cover:
+          type: string
+          format: binary
+          description: Optional cover image (JPEG, PNG or WebP), max 50 MB.
+        file:
+          type: string
+          format: binary
+          description: Optional source PDF, max 50 MB.
+
+    CreateBookForm:
+      allOf:
+        - $ref: "#/components/schemas/BookFieldsForm"
+        - type: object
+          required: [title]
+          properties:
+            chapters:
+              type: string
+              description: JSON-encoded array of `ChapterInput`. Omit or send empty to use the PDF.
+              example: '[{"title":"الباب الأول","content":"الفصل الأول\nنص الفقرة"}]'
+
+    CreateBookJson:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        author: { type: string }
+        chapters:
+          type: array
+          items: { $ref: "#/components/schemas/ChapterInput" }
+
+    UpdateBookForm:
+      allOf:
+        - $ref: "#/components/schemas/BookFieldsForm"
+        - type: object
+          properties:
+            chapters:
+              type: string
+              description: JSON-encoded array of `ChapterInput`. Replaces all chapters.
+
+    UpdateBookJson:
+      type: object
+      properties:
+        title: { type: string, description: Cannot be empty. }
+        author: { type: string, description: Empty string clears it. }
+        chapters:
+          type: array
+          description: Replaces all chapters.
+          items: { $ref: "#/components/schemas/ChapterInput" }

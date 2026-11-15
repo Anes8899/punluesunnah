@@ -31,7 +31,7 @@ export default async function AqidahBookPage(props: PageProps<"/aqidah/[bookId]"
             </div>
           )}
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-1 flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">{book.title}</h1>
           <p className="text-sm text-muted-foreground">{book.author || "Unknown author"}</p>
           <p className="text-sm text-muted-foreground">

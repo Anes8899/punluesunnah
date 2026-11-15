@@ -1,6 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { redirect } from "next/navigation"
 
 import { API_URL, type BookCategory, type Section } from "@/lib/api"
 
@@ -25,6 +26,23 @@ export async function uploadBook(category: BookCategory, formData: FormData): Pr
 
   revalidatePath(`/${category}`)
   return { ok: true }
+}
+
+// Deletes the book with its chapters and uploaded files, then returns to the library.
+export async function deleteBook(category: BookCategory, bookId: string): Promise<UploadState> {
+  try {
+    const res = await fetch(`${API_URL}/${category}/${encodeURIComponent(bookId)}`, { method: "DELETE" })
+    // 404 means it's already gone, which is what the user wanted.
+    if (!res.ok && res.status !== 404) {
+      const body = await res.json().catch(() => null)
+      return { ok: false, error: body?.error ?? `Delete failed with ${res.status}` }
+    }
+  } catch {
+    return { ok: false, error: "Couldn't reach the back-end" }
+  }
+
+  revalidatePath(`/${category}`, "layout")
+  redirect(`/${category}`)
 }
 
 export type SectionInput = Omit<Section, "id">

@@ -4,7 +4,8 @@ import { BookOpen, FileText, Layers } from "lucide-react"
 import type { Book } from "@/lib/api"
 
 // With `href`, the whole card links there (via a stretched title link, so the Source link can stay a separate <a>).
-export function BookCard({ book, href }: { book: Book; href?: string }) {
+// `actions` render over the cover, above the stretched link (give them `relative`/`absolute` and z-10).
+export function BookCard({ book, href, actions }: { book: Book; href?: string; actions?: React.ReactNode }) {
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-xl border bg-card text-card-foreground transition-shadow hover:shadow-md">
       <div className="relative aspect-[3/4] w-full overflow-hidden bg-muted">
@@ -21,6 +22,7 @@ export function BookCard({ book, href }: { book: Book; href?: string }) {
             <BookOpen className="size-12 text-muted-foreground/50" />
           </div>
         )}
+        {actions}
       </div>
 
       <div className="flex flex-1 flex-col gap-1 p-4">

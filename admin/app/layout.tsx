@@ -1,5 +1,12 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Noto_Naskh_Arabic } from "next/font/google";
+import {
+  Battambang,
+  Geist,
+  Geist_Mono,
+  Kantumruy_Pro,
+  Khmer,
+  Noto_Naskh_Arabic,
+} from "next/font/google";
 import "./globals.css";
 import { AppSidebar } from "@/components/app-sidebar";
 import {
@@ -25,6 +32,26 @@ const notoNaskhArabic = Noto_Naskh_Arabic({
   subsets: ["arabic"],
 });
 
+// Khmer fonts. Kantumruy Pro is the default for Khmer text in the UI;
+// Battambang and Khmer are available via `font-battambang` / `font-khmer-classic`.
+const kantumruyPro = Kantumruy_Pro({
+  variable: "--font-kantumruy-pro",
+  subsets: ["khmer", "latin"],
+  style: ["normal", "italic"],
+});
+
+const battambang = Battambang({
+  variable: "--font-battambang-src",
+  subsets: ["khmer", "latin"],
+  weight: ["100", "300", "400", "700", "900"],
+});
+
+const khmer = Khmer({
+  variable: "--font-khmer-src",
+  subsets: ["khmer"],
+  weight: "400",
+});
+
 export const metadata: Metadata = {
   title: "Punluesunnah Admin",
   description: "Admin dashboard for Punluesunnah",
@@ -38,7 +65,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${notoNaskhArabic.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${notoNaskhArabic.variable} ${kantumruyPro.variable} ${battambang.variable} ${khmer.variable} h-full antialiased`}
     >
       <body className="min-h-full">
         <TooltipProvider>

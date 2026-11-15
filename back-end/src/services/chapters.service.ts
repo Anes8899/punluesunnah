@@ -1,8 +1,16 @@
 // Turns lines of book text into chapters -> sections -> definitions / paragraphs.
 // Headings are matched with tashkeel and tatweel removed; stored text keeps them.
 
-export type Definition = { term: string; text: string };
-export type Section = { id: string; title: string; definitions: Definition[]; paragraphs: string[] };
+// The optional `*Km` fields hold the Khmer translation, added later by an editor.
+export type Definition = { term: string; text: string; termKm?: string; textKm?: string };
+export type Section = {
+  id: string;
+  title: string;
+  titleKm?: string;
+  definitions: Definition[];
+  paragraphs: string[];
+  paragraphsKm?: string[];
+};
 export type ChapterData = { title: string; sections: Section[] };
 
 const stripTashkeel = (s: string) => s.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, "");

@@ -1,6 +1,7 @@
 import { BookOpen, TriangleAlert } from "lucide-react"
 
 import { BookCard } from "@/components/book-card"
+import { DeleteBookButton } from "@/components/delete-book-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { UploadBookSheet } from "@/components/upload-book-sheet"
 import { getBooks, type Book, type BookCategory } from "@/lib/api"
@@ -52,7 +53,12 @@ export async function BookLibrary({
       ) : (
         <div className={grid}>
           {books.map((book) => (
-            <BookCard key={book._id} book={book} href={linkBooks ? `/${category}/${book._id}` : undefined} />
+            <BookCard
+              key={book._id}
+              book={book}
+              href={linkBooks ? `/${category}/${book._id}` : undefined}
+              actions={<DeleteBookButton compact category={category} bookId={book._id} title={book.title} />}
+            />
           ))}
         </div>
       )}
