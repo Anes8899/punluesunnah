@@ -52,10 +52,18 @@ export default async function AqidahSectionPage(props: PageProps<"/aqidah/[bookI
 
           <div className="flex flex-col gap-3 text-justify text-xl leading-loose">
             {section.definitions.map((d, i) => (
-              <p key={`d${i}`}>
-                <strong className="font-bold">{d.term}: </strong>
-                {d.text}
-              </p>
+              <div key={`d${i}`} className="flex flex-col gap-1">
+                <p>
+                  <strong className="font-bold">{d.term}: </strong>
+                  {d.text}
+                </p>
+                {(d.termKm || d.textKm) && (
+                  <p dir="ltr" lang="km" className="font-khmer text-lg leading-loose text-muted-foreground">
+                    {d.termKm && <strong className="font-bold">{d.termKm}: </strong>}
+                    {d.textKm}
+                  </p>
+                )}
+              </div>
             ))}
             {section.paragraphs.map((p, i) => (
               <p key={i}>{p}</p>

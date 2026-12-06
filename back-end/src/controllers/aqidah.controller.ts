@@ -5,7 +5,6 @@ import { isValidObjectId } from "mongoose";
 import { uploadsDir } from "../middleware/uploadBook";
 import { Book } from "../models/Book";
 import { Chapter } from "../models/Chapter";
-import { pdfToChapters } from "../services/pdf.service";
 import { parseChapters, saveChapters, toChapterJson } from "./bookChapters";
 
 type UploadedFiles = Partial<Record<"cover" | "file", Express.Multer.File[]>>;
@@ -102,11 +101,7 @@ export const createAqidah = async (req: Request, res: Response): Promise<void> =
       coverUrl: cover && `/uploads/${cover.filename}`,
       sourceFileUrl: source && `/uploads/${source.filename}`,
     });
-    // With no chapters given, build them from the uploaded PDF.
-    const savedChapters = await saveChapters(
-      book._id,
-      chapters.length || !source ? chapters : await pdfToChapters(source.path),
-    );
+    const savedChapters = await saveChapters(book._id, chapters);
     res.status(201).json({ ...book.toObject(), chapterCount: savedChapters.length, chapters: savedChapters });
   } catch (err) {
     console.error("createAqidah failed:", err);
@@ -123,7 +118,7 @@ const removeUploads = (urls: (string | null | undefined)[]) =>
   Promise.allSettled(urls.filter(Boolean).map((url) => unlink(path.join(uploadsDir, path.basename(url!)))));
 
 // Expects `uploadBook` to have run first. Every field is optional; only the ones sent change.
-// `chapters` replaces all chapters; a new `file` with no `chapters` rebuilds them from the PDF.
+// `chapters` replaces all chapters. The PDF `file` is only stored, never read.
 export const updateAqidah = async (req: Request<{ aqidahId: string }>, res: Response): Promise<void> => {
   const files = (req.files ?? {}) as UploadedFiles;
   const cover = files.cover?.[0];
@@ -140,15 +135,12 @@ export const updateAqidah = async (req: Request<{ aqidahId: string }>, res: Resp
   const body = req.body ?? {};
   const title = body.title === undefined ? undefined : typeof body.title === "string" ? body.title.trim() : "";
   if (title !== undefined && !title) return reject(400, "Title cannot be empty");
-  let chapters = body.chapters === undefined ? undefined : parseChapters(body.chapters);
+  const chapters = body.chapters === undefined ? undefined : parseChapters(body.chapters);
   if (chapters === null) return reject(400, "chapters must be a JSON array of { title, content }");
 
   try {
     const book = isValidObjectId(aqidahId) ? await Book.findOne({ _id: aqidahId, category: "aqidah" }) : null;
     if (!book) return reject(404, "Book not found");
-
-    // Build the new chapters before touching the stored ones, so a bad PDF changes nothing.
-    if (chapters === undefined && source) chapters = await pdfToChapters(source.path);
 
     const replacedFiles = [coverUrl && book.coverUrl, sourceFileUrl && book.sourceFileUrl];
     if (title !== undefined) book.title = title;

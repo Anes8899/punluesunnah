@@ -97,9 +97,8 @@ paths:
       operationId: createAqidah
       summary: Create an aqidah book
       description: |
-        Creates a book and its chapters. Chapters come from `chapters` when given;
-        otherwise, if a PDF `file` is uploaded, they are extracted from the PDF.
-        With neither, the book has no chapters.
+        Creates a book and its chapters from `chapters`. Without it, the book has no chapters.
+        A PDF `file` is only stored as the source file; its text is not read.
 
         Each chapter's `content` is split into sections: lines starting with
         الفصل / المبحث / المطلب or a number/ordinal marker (`1.`, `١-`, `أولاً:`) start a
@@ -167,7 +166,6 @@ paths:
         - An empty `author` clears it.
         - A new `cover` or `file` replaces the old one, and the old file is deleted from `/uploads`.
         - `chapters` replaces **all** chapters (section edits and translations are lost).
-        - A new `file` with no `chapters` rebuilds all chapters from the PDF.
 
         On any error the newly uploaded files are deleted and the book is unchanged
         (except that a failure after saving fields but while rewriting chapters is not rolled back).
@@ -787,7 +785,7 @@ components:
           properties:
             chapters:
               type: string
-              description: JSON-encoded array of `ChapterInput`. Omit or send empty to use the PDF.
+              description: JSON-encoded array of `ChapterInput`. Omit or send empty for no chapters.
               example: '[{"title":"الباب الأول","content":"الفصل الأول\nنص الفقرة"}]'
 
     CreateBookJson:
