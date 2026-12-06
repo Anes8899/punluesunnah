@@ -5,6 +5,7 @@ import { isValidObjectId } from "mongoose";
 import { uploadsDir } from "../middleware/uploadBook";
 import { Book } from "../models/Book";
 import { Chapter } from "../models/Chapter";
+import { convertDocxToChapters } from "../services/docx.service";
 import { parseChapters, saveChapters, toChapterJson } from "./bookChapters";
 
 type UploadedFiles = Partial<Record<"cover" | "file", Express.Multer.File[]>>;
@@ -82,7 +83,7 @@ export const createAqidah = async (req: Request, res: Response): Promise<void> =
     res.status(400).json({ error: "Title is required" });
     return;
   }
-  const chapters = parseChapters(req.body.chapters);
+  let chapters = parseChapters(req.body.chapters);
   if (!chapters) {
     res.status(400).json({ error: "chapters must be a JSON array of { title, content }" });
     return;
@@ -94,6 +95,8 @@ export const createAqidah = async (req: Request, res: Response): Promise<void> =
 
   let book;
   try {
+    // No chapters typed in: build them from the uploaded .docx.
+    if (!chapters.length && source) chapters = (await convertDocxToChapters(source.path, title)).chapters;
     book = await Book.create({
       category: "aqidah",
       title,
@@ -135,12 +138,16 @@ export const updateAqidah = async (req: Request<{ aqidahId: string }>, res: Resp
   const body = req.body ?? {};
   const title = body.title === undefined ? undefined : typeof body.title === "string" ? body.title.trim() : "";
   if (title !== undefined && !title) return reject(400, "Title cannot be empty");
-  const chapters = body.chapters === undefined ? undefined : parseChapters(body.chapters);
+  let chapters = body.chapters === undefined ? undefined : parseChapters(body.chapters);
   if (chapters === null) return reject(400, "chapters must be a JSON array of { title, content }");
 
   try {
     const book = isValidObjectId(aqidahId) ? await Book.findOne({ _id: aqidahId, category: "aqidah" }) : null;
     if (!book) return reject(404, "Book not found");
+    // A new .docx with no chapters typed in replaces the chapters with the file's.
+    if (source && !chapters?.length) {
+      chapters = (await convertDocxToChapters(source.path, title ?? book.title)).chapters;
+    }
 
     const replacedFiles = [coverUrl && book.coverUrl, sourceFileUrl && book.sourceFileUrl];
     if (title !== undefined) book.title = title;

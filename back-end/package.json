@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "express": "^5.2.1",
+    "mammoth": "^1.13.1",
     "mongoose": "^9.11.2",
     "multer": "^2.4.0"
   },

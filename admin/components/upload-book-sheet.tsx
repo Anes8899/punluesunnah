@@ -56,8 +56,13 @@ export function UploadBookSheet({ category, title }: { category: BookCategory; t
           <Field label="Cover image" htmlFor="cover" hint="JPG, PNG or WebP">
             <Input id="cover" name="cover" type="file" accept="image/jpeg,image/png,image/webp" />
           </Field>
-          <Field label="Book file" htmlFor="file" hint="PDF, up to 50 MB">
-            <Input id="file" name="file" type="file" accept="application/pdf" />
+          <Field label="Book file" htmlFor="file" hint="Word (.docx), up to 50 MB">
+            <Input
+              id="file"
+              name="file"
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            />
           </Field>
 
           {/* The API reads chapters as a JSON string; array order is chapter order. */}

@@ -8,10 +8,10 @@ mkdirSync(uploadsDir, { recursive: true });
 
 const allowedTypes: Record<string, string[]> = {
   cover: ["image/jpeg", "image/png", "image/webp"],
-  file: ["application/pdf"],
+  file: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
 };
 
-// Accepts an optional `cover` image and an optional `file` PDF alongside the text fields.
+// Accepts an optional `cover` image and an optional `file` (.docx only, PDFs are refused) alongside the text fields.
 export const uploadBook = multer({
   storage: multer.diskStorage({
     destination: uploadsDir,
@@ -19,7 +19,9 @@ export const uploadBook = multer({
   }),
   limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (allowedTypes[file.fieldname]?.includes(file.mimetype)) cb(null, true);
+    // Without Word installed, browsers may send a .docx as "" or application/octet-stream, so trust the extension too.
+    const isDocx = file.fieldname === "file" && path.extname(file.originalname).toLowerCase() === ".docx";
+    if (allowedTypes[file.fieldname]?.includes(file.mimetype) || isDocx) cb(null, true);
     else cb(new multer.MulterError("LIMIT_UNEXPECTED_FILE", file.fieldname));
   },
 }).fields([

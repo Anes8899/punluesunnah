@@ -37,8 +37,11 @@ const asDefinition = (line: string): Definition | null => {
   return { term: match[1].trim(), text: match[2].trim() };
 };
 
+// A line already known to be a section heading, e.g. a Word "Heading 2" from a .docx.
+export type HeadingLine = { heading: string };
+
 // Sections of one chapter. Lines before the first section heading go into an untitled section.
-export const parseSections = (chapterNumber: number, lines: string[]): Section[] => {
+export const parseSections = (chapterNumber: number, lines: (string | HeadingLine)[]): Section[] => {
   const sections: Section[] = [];
   const start = (title: string) => {
     const section = { id: `${chapterNumber}.${sections.length + 1}`, title, definitions: [], paragraphs: [] };
@@ -47,6 +50,11 @@ export const parseSections = (chapterNumber: number, lines: string[]): Section[]
   };
   let current: Section | undefined;
   for (const raw of lines) {
+    if (typeof raw !== "string") {
+      const heading = raw.heading.trim();
+      if (heading) current = start(heading);
+      continue;
+    }
     const line = raw.trim();
     if (!line) continue;
     const title = sectionTitle(line);
