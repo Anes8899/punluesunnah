@@ -63,7 +63,7 @@ const htmlToBlocks = (html: string): Block[] => {
 // Turns mammoth's HTML into chapters: each Heading 1 starts a chapter, Heading 2–6 start sections,
 // and every other block is a line for parseSections (which still finds "الفصل", "1-", "term: text" lines).
 // Content before the first Heading 1 goes into a chapter named `fallbackTitle`.
-export const htmlToChapters = (html: string, fallbackTitle = ""): ChapterData[] => {
+export const htmlToJson = (html: string, fallbackTitle = ""): ChapterData[] => {
   const chapters: { title: string; lines: (string | HeadingLine)[] }[] = [];
   for (const { tag, text } of htmlToBlocks(html)) {
     if (tag === "h1") {
@@ -78,10 +78,10 @@ export const htmlToChapters = (html: string, fallbackTitle = ""): ChapterData[] 
     .map((c, i) => ({ title: c.title, sections: parseSections(i + 1, c.lines) }));
 };
 
-export type DocxChaptersResult = DocxHtmlResult & { chapters: ChapterData[] };
+export type DocxJsonResult = DocxHtmlResult & { chapters: ChapterData[] };
 
 // .docx -> HTML -> chapters JSON, in one call.
-export const convertDocxToChapters = async (input: Buffer | string, fallbackTitle = ""): Promise<DocxChaptersResult> => {
+export const convertDocxToJson = async (input: Buffer | string, fallbackTitle = ""): Promise<DocxJsonResult> => {
   const { html, messages } = await convertDocxToHtml(input);
-  return { html, messages, chapters: htmlToChapters(html, fallbackTitle) };
+  return { html, messages, chapters: htmlToJson(html, fallbackTitle) };
 };
