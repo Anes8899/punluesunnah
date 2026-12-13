@@ -17,6 +17,8 @@ const sectionSchema = new Schema(
   {
     id: { type: String, required: true },
     title: { type: String, default: "" },
+    // A trailing "( … )" split off the heading; null when there was none.
+    note: { type: String, default: null },
     titleKm: { type: String, default: "" },
     definitions: { type: [definitionSchema], default: [] },
     paragraphs: { type: [String], default: [] },

@@ -37,6 +37,7 @@ export const toChapterJson =(c: StoredChapter) => ({
   sections: c.sections.map((s) => ({
     id: s.id,
     title: s.title,
+    note: s.note ?? null,
     titleKm: s.titleKm ?? "",
     definitions: s.definitions.map((d) => ({ term: d.term, text: d.text, termKm: d.termKm ?? "", textKm: d.textKm ?? "" })),
     paragraphs: s.paragraphs,

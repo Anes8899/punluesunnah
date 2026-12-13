@@ -2,97 +2,67 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import {
-  BookOpen,
-  BookText,
-  GraduationCap,
-  HandHeart,
-  Heart,
-  LayoutDashboard,
-  Library,
-  MessageSquareQuote,
-  Mic,
-  Moon,
-  ScrollText,
-  Sparkles,
-} from "lucide-react"
+import { BookOpen, Heart, LayoutList, type LucideIcon } from "lucide-react"
 
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  SidebarTrigger,
 } from "@/components/ui/sidebar"
 
-const overview = [{ title: "Dashboard", href: "/", icon: LayoutDashboard }]
-
-const content = [
+// Only pages that exist in the admin. Add Duas, Hadith, etc. here once they have pages.
+const nav: { title: string; href: string; icon: LucideIcon }[] = [
+  { title: "Overview", href: "/", icon: LayoutList },
   { title: "Aqidah", href: "/aqidah", icon: BookOpen },
   { title: "Akhlaq", href: "/akhlaq", icon: Heart },
-  { title: "Duas", href: "/duas", icon: HandHeart },
-  { title: "Hadith", href: "/hadith", icon: ScrollText },
-  { title: "Khutbah", href: "/khutbah", icon: Mic },
-  { title: "Prayer", href: "/prayer", icon: Moon },
-  { title: "Quran", href: "/quran", icon: BookText },
-  { title: "Tazkiyah", href: "/tazkiyah", icon: Sparkles },
-  { title: "Ustaz", href: "/ustaz", icon: GraduationCap },
 ]
 
-function NavGroup({
-  label,
-  items,
-}: {
-  label: string
-  items: typeof content
-}) {
-  const pathname = usePathname()
-
-  return (
-    <SidebarGroup>
-      <SidebarGroupLabel>{label}</SidebarGroupLabel>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          {items.map(({ title, href, icon: Icon }) => (
-            <SidebarMenuItem key={href}>
-              <SidebarMenuButton
-                isActive={href === "/" ? pathname === "/" : pathname.startsWith(href)}
-                tooltip={title}
-                render={<Link href={href} />}
-              >
-                <Icon />
-                <span>{title}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
-  )
-}
-
 export function AppSidebar() {
+  const pathname = usePathname()
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href))
+
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link href="/" />}>
-              <MessageSquareQuote />
-              <span className="font-semibold">Punluesunnah Admin</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+      <SidebarHeader className="px-4 pt-4 pb-2 group-data-[collapsible=icon]:px-2">
+        <Link href="/" className="rounded-sm text-[15px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+          <span className="group-data-[collapsible=icon]:hidden">Punluesunnah</span>
+          <span className="hidden text-center group-data-[collapsible=icon]:block">P</span>
+        </Link>
       </SidebarHeader>
+
       <SidebarContent>
-        <NavGroup label="Overview" items={overview} />
-        <NavGroup label="Content" items={content} />
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu className="gap-0.5">
+              {nav.map(({ title, href, icon: Icon }) => (
+                <SidebarMenuItem key={href}>
+                  <SidebarMenuButton
+                    isActive={isActive(href)}
+                    tooltip={title}
+                    className="data-active:font-semibold data-active:shadow-[0_0_0_1px_var(--rule)]"
+                    render={<Link href={href} />}
+                  >
+                    <Icon />
+                    <span>{title}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
+
+      <SidebarFooter className="hidden md:flex">
+        <SidebarTrigger />
+      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )

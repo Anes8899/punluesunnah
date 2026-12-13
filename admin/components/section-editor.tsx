@@ -99,20 +99,21 @@ function SectionForm({
 
   return (
     <form
-      className="flex flex-col gap-6 rounded-xl border bg-card p-5 shadow-sm"
+      dir="rtl"
+      className="flex flex-col gap-8 rounded-md border bg-card p-5 font-arabic sm:p-8"
       onSubmit={(e) => {
         e.preventDefault()
         save()
       }}
     >
       {/* Arabic on the right, Khmer on the left (the page is right-to-left). */}
-      <div className="grid grid-cols-2 gap-3 text-sm font-medium text-muted-foreground">
+      <div className="sticky top-12 z-10 -mx-5 -mt-5 grid grid-cols-2 gap-3 rounded-t-md border-b bg-card/95 px-5 py-3 font-sans text-sm font-medium text-muted-foreground backdrop-blur sm:-mx-8 sm:-mt-8 sm:px-8 md:top-0">
         <span>العربية / Arabic</span>
         <span {...khmer}>ខ្មែរ / Khmer</span>
       </div>
 
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 text-sm text-muted-foreground">العنوان / Title</legend>
+        <legend className="mb-3 font-sans text-sm font-semibold text-foreground">العنوان / Title</legend>
         <div className="grid grid-cols-2 gap-3">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} className="h-11 text-xl md:text-xl" />
           <Input
@@ -126,9 +127,9 @@ function SectionForm({
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm text-muted-foreground">التعريفات / Definitions</legend>
+        <legend className="mb-3 font-sans text-sm font-semibold text-foreground">التعريفات / Definitions</legend>
         {definitions.map((d, i) => (
-          <div key={i} className="flex items-start gap-2 rounded-lg border p-3">
+          <div key={i} className="flex items-start gap-2 rounded-md border bg-background/60 p-3">
             <div className="grid flex-1 grid-cols-2 gap-3">
               <div className="flex flex-col gap-2">
                 <Input
@@ -174,7 +175,7 @@ function SectionForm({
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <legend className="mb-2 text-sm text-muted-foreground">النص / Text</legend>
+        <legend className="mb-3 font-sans text-sm font-semibold text-foreground">النص / Text</legend>
         {paragraphs.map((p, i) => (
           <div key={i} className="flex items-start gap-2">
             <div className="grid flex-1 grid-cols-2 gap-3">
@@ -201,15 +202,24 @@ function SectionForm({
         <AddButton label="Add paragraph" onClick={() => setParagraphs((ps) => [...ps, { text: "", km: "" }])} />
       </fieldset>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
-
-      <div className="flex gap-2">
-        <Button type="submit" disabled={pending || !title.trim()}>
-          {pending ? "Saving…" : "Save"}
+      {/* Kept in view while scrolling a long section. */}
+      <div
+        dir="ltr"
+        className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center gap-3 rounded-b-md border-t bg-card/95 px-5 py-3 font-sans backdrop-blur sm:-mx-8 sm:-mb-8 sm:px-8"
+      >
+        <Button type="submit" size="lg" className="px-4" disabled={pending || !title.trim()}>
+          {pending ? "Saving…" : "Save changes"}
         </Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+        <Button type="button" variant="outline" size="lg" className="px-4" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : (
+          !title.trim() && <p className="text-sm text-muted-foreground">Add an Arabic title to save.</p>
+        )}
       </div>
     </form>
   )
@@ -217,7 +227,7 @@ function SectionForm({
 
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <Button type="button" variant="outline" size="sm" className="w-fit" onClick={onClick}>
+    <Button type="button" variant="outline" size="sm" className="w-fit font-sans" onClick={onClick}>
       <Plus />
       {label}
     </Button>

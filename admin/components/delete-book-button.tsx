@@ -21,7 +21,7 @@ type Props = {
   category: BookCategory
   bookId: string
   title: string
-  // Compact: a hover-revealed icon button meant to sit over a BookCard's cover.
+  // Compact: an icon-only button for a row in the books table.
   compact?: boolean
 }
 
@@ -41,11 +41,11 @@ export function DeleteBookButton({ category, bookId, title, compact = false }: P
 
   const trigger = compact ? (
     <Button
-      variant="outline"
+      variant="ghost"
       size="icon-sm"
       aria-label={`Delete ${title}`}
       title="Delete book"
-      className="absolute top-2 right-2 z-10 text-destructive opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:text-destructive"
+      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
     />
   ) : (
     <Button variant="destructive" size="sm" />

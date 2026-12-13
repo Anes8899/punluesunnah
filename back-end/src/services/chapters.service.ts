@@ -6,6 +6,8 @@ export type Definition = { term: string; text: string; termKm?: string; textKm?:
 export type Section = {
   id: string;
   title: string;
+  // Text from a trailing "( … )" in the heading, e.g. "ការ… (…)" → note "…"; null when there is none.
+  note?: string | null;
   titleKm?: string;
   definitions: Definition[];
   paragraphs: string[];
@@ -37,14 +39,29 @@ const asDefinition = (line: string): Definition | null => {
   return { term: match[1].trim(), text: match[2].trim() };
 };
 
+// Splits a trailing note in ASCII or full-width parentheses off a heading:
+// "ការ… (…)" → { title: "ការ…", note: "…" }; a heading without one keeps a null note.
+export const splitTitle = (s: string): { title: string; note: string | null } => {
+  const m = s.match(/^(.*?)\s*[（(]([^）)]*)[）)]\s*$/);
+  // A heading that is only "( … )" keeps it as its title rather than ending up untitled.
+  return m && m[1].trim() ? { title: m[1].trim(), note: m[2].trim() || null } : { title: s.trim(), note: null };
+};
+
 // A line already known to be a section heading, e.g. a Word "Heading 2" from a .docx.
 export type HeadingLine = { heading: string };
 
 // Sections of one chapter. Lines before the first section heading go into an untitled section.
-export const parseSections = (chapterNumber: number, lines: (string | HeadingLine)[]): Section[] => {
+// With `detectHeadings: false` only HeadingLine entries start sections; text lines that look like
+// headings ("الفصل", "1-", "أولاً:") stay content.
+export const parseSections = (
+  chapterNumber: number,
+  lines: (string | HeadingLine)[],
+  { detectHeadings = true }: { detectHeadings?: boolean } = {},
+): Section[] => {
   const sections: Section[] = [];
-  const start = (title: string) => {
-    const section = { id: `${chapterNumber}.${sections.length + 1}`, title, definitions: [], paragraphs: [] };
+  const start = (heading: string) => {
+    const { title, note } = splitTitle(heading);
+    const section = { id: `${chapterNumber}.${sections.length + 1}`, title, note, definitions: [], paragraphs: [] };
     sections.push(section);
     return section;
   };
@@ -57,7 +74,7 @@ export const parseSections = (chapterNumber: number, lines: (string | HeadingLin
     }
     const line = raw.trim();
     if (!line) continue;
-    const title = sectionTitle(line);
+    const title = detectHeadings ? sectionTitle(line) : null;
     if (title !== null) {
       current = start(title);
       continue;

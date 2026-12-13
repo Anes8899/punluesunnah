@@ -21,6 +21,8 @@ const absolute = (url?: string) => (url?.startsWith("/") ? `${API_URL}${url}` : 
 export type Section = {
   id: string
   title: string
+  // From a trailing "( … )" in the heading; null when there was none.
+  note: string | null
   titleKm: string
   definitions: { term: string; text: string; termKm: string; textKm: string }[]
   paragraphs: string[]

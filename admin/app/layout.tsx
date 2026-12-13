@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import {
   Battambang,
-  Geist,
   Geist_Mono,
   Kantumruy_Pro,
   Khmer,
@@ -16,11 +15,6 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
@@ -32,7 +26,7 @@ const notoNaskhArabic = Noto_Naskh_Arabic({
   subsets: ["arabic"],
 });
 
-// Khmer fonts. Kantumruy Pro is the default for Khmer text in the UI;
+// Kantumruy Pro is the UI face for both Latin and Khmer text;
 // Battambang and Khmer are available via `font-battambang` / `font-khmer-classic`.
 const kantumruyPro = Kantumruy_Pro({
   variable: "--font-kantumruy-pro",
@@ -54,7 +48,7 @@ const khmer = Khmer({
 
 export const metadata: Metadata = {
   title: "Punluesunnah Admin",
-  description: "Admin dashboard for Punluesunnah",
+  description: "Manage the books and translations published on Punluesunnah",
 };
 
 export default function RootLayout({
@@ -65,15 +59,17 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${notoNaskhArabic.variable} ${kantumruyPro.variable} ${battambang.variable} ${khmer.variable} h-full antialiased`}
+      className={`${geistMono.variable} ${notoNaskhArabic.variable} ${kantumruyPro.variable} ${battambang.variable} ${khmer.variable} h-full antialiased`}
     >
       <body className="min-h-full">
         <TooltipProvider>
           <SidebarProvider>
             <AppSidebar />
-            <SidebarInset>
-              <header className="flex h-12 items-center gap-2 border-b px-4">
+            <SidebarInset className="bg-background">
+              {/* Only shown below md, where the sidebar becomes a drawer. */}
+              <header className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur md:hidden">
                 <SidebarTrigger />
+                <span className="text-sm font-medium">Punluesunnah Admin</span>
               </header>
               {children}
             </SidebarInset>

@@ -114,7 +114,7 @@ export function UploadBookSheet({ category, title }: { category: BookCategory; t
 
           <SheetFooter className="mt-auto px-0">
             <Button type="submit" disabled={pending}>
-              {pending ? "Uploading…" : "Upload"}
+              {pending ? "Uploading…" : "Upload book"}
             </Button>
           </SheetFooter>
         </form>

@@ -45,7 +45,8 @@ export async function deleteBook(category: BookCategory, bookId: string): Promis
   redirect(`/${category}`)
 }
 
-export type SectionInput = Omit<Section, "id">
+// `note` comes from the uploaded file and isn't edited here, so the save leaves it as it is.
+export type SectionInput = Omit<Section, "id" | "note">
 
 export async function updateSection(
   category: BookCategory,
