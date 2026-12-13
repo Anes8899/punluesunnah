@@ -5,3 +5,4 @@
 export * from "./content";
 export * from "./quran";
 export * from "./prayer";
+export * from "./uploadedBook";

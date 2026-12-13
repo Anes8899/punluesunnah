@@ -1,14 +1,27 @@
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import type { Request, Response } from "express";
-import { isValidObjectId } from "mongoose";
-import { uploadsDir } from "../middleware/uploadBook";
+import { isValidObjectId, type Types } from "mongoose";
+import { isDocx, uploadsDir } from "../middleware/uploadBook";
 import { Book } from "../models/Book";
+import { aligns, BookPage, toPageJson } from "../models/BookPage";
+import type { PageParagraph } from "../services/pageLayout.service";
 import { Chapter } from "../models/Chapter";
 import { convertDocxToJson } from "../services/docx.service";
-import { parseChapters, saveChapters, toChapterJson } from "./bookChapters";
+import { clearImport, startPdfImport } from "../services/pdfImport.service";
+import { parseChapters, saveChapters, toChapterJson } from "../services/bookChapters.service";
+import { convertMarkedPages, parseMarks } from "../services/selection.service";
 
 type UploadedFiles = Partial<Record<"cover" | "file", Express.Multer.File[]>>;
+
+// A book's chapters and its PDF's pages, in the API shape.
+const chaptersAndPages = async (bookId: Types.ObjectId) => {
+  const [chapters, pages] = await Promise.all([
+    Chapter.find({ book: bookId }).sort({ chapterNumber: 1 }).lean(),
+    BookPage.find({ book: bookId }).sort({ pageNumber: 1 }).lean(),
+  ]);
+  return { chapterCount: chapters.length, chapters: chapters.map(toChapterJson), pages: pages.map(toPageJson) };
+};
 
 // Every aqidah book, newest first, with chapter counts.
 export const listAqidah = async (_req: Request, res: Response): Promise<void> => {
@@ -29,7 +42,7 @@ export const listAqidah = async (_req: Request, res: Response): Promise<void> =>
   }
 };
 
-// One aqidah book plus its chapters, each with its sections.
+// One aqidah book plus its chapters, each with its sections, and the pages read from its PDF (empty for a .docx).
 export const getAqidah = async (req: Request<{ aqidahId: string }>, res: Response): Promise<void> => {
   const { aqidahId } = req.params;
   try {
@@ -38,8 +51,7 @@ export const getAqidah = async (req: Request<{ aqidahId: string }>, res: Respons
       res.status(404).json({ error: "Book not found" });
       return;
     }
-    const chapters = await Chapter.find({ book: book._id }).sort({ chapterNumber: 1 }).lean();
-    res.json({ ...book, chapterCount: chapters.length, chapters: chapters.map(toChapterJson) });
+    res.json({ ...book, ...(await chaptersAndPages(book._id)) });
   } catch (err) {
     console.error("getAqidah failed:", err);
     res.status(500).json({ error: "Failed to get book" });
@@ -93,19 +105,24 @@ export const createAqidah = async (req: Request, res: Response): Promise<void> =
   const cover = files.cover?.[0];
   const source = files.file?.[0];
 
+  // No chapters typed in: build them from the uploaded file. A .docx is read now; a PDF is read with OCR in the
+  // background after the response, and the book has importStatus "reading" until its chapters are saved.
+  const readPdf = !chapters.length && source && !isDocx(source) ? source : undefined;
+
   let book;
   try {
-    // No chapters typed in: build them from the uploaded .docx.
-    if (!chapters.length && source) chapters = (await convertDocxToJson(source.path, title)).chapters;
+    if (!chapters.length && source && isDocx(source)) chapters = (await convertDocxToJson(source.path, title)).chapters;
     book = await Book.create({
       category: "aqidah",
       title,
       author: author || undefined,
       coverUrl: cover && `/uploads/${cover.filename}`,
       sourceFileUrl: source && `/uploads/${source.filename}`,
+      importStatus: readPdf ? "reading" : undefined,
     });
     const savedChapters = await saveChapters(book._id, chapters);
-    res.status(201).json({ ...book.toObject(), chapterCount: savedChapters.length, chapters: savedChapters });
+    res.status(201).json({ ...book.toObject(), chapterCount: savedChapters.length, chapters: savedChapters, pages: [] });
+    if (readPdf) startPdfImport(book._id, `/uploads/${readPdf.filename}`, readPdf.path);
   } catch (err) {
     console.error("createAqidah failed:", err);
     // Don't leave a half-created book behind.
@@ -121,7 +138,8 @@ const removeUploads = (urls: (string | null | undefined)[]) =>
   Promise.allSettled(urls.filter(Boolean).map((url) => unlink(path.join(uploadsDir, path.basename(url!)))));
 
 // Expects `uploadBook` to have run first. Every field is optional; only the ones sent change.
-// `chapters` replaces all chapters. The PDF `file` is only stored, never read.
+// `chapters` replaces all chapters. A new .docx `file` with no `chapters` replaces them with the file's; a new PDF
+// `file` with no `chapters` does the same in the background (see createAqidah).
 export const updateAqidah = async (req: Request<{ aqidahId: string }>, res: Response): Promise<void> => {
   const files = (req.files ?? {}) as UploadedFiles;
   const cover = files.cover?.[0];
@@ -145,11 +163,17 @@ export const updateAqidah = async (req: Request<{ aqidahId: string }>, res: Resp
     const book = isValidObjectId(aqidahId) ? await Book.findOne({ _id: aqidahId, category: "aqidah" }) : null;
     if (!book) return reject(404, "Book not found");
     // A new .docx with no chapters typed in replaces the chapters with the file's.
-    if (source && !chapters?.length) {
+    if (source && isDocx(source) && !chapters?.length) {
       chapters = (await convertDocxToJson(source.path, title ?? book.title)).chapters;
     }
+    // New chapters or a new file end any PDF reading still running for the old file.
+    if (source || chapters) book.set(clearImport);
+    const readPdf = source && !isDocx(source) && !chapters?.length ? source : undefined;
+    if (readPdf) book.importStatus = "reading";
 
-    const replacedFiles = [coverUrl && book.coverUrl, sourceFileUrl && book.sourceFileUrl];
+    // A new file also replaces the .docx written from the old PDF.
+    const replacedFiles = [coverUrl && book.coverUrl, sourceFileUrl && book.sourceFileUrl, sourceFileUrl && book.docxUrl];
+    if (sourceFileUrl) book.docxUrl = undefined;
     if (title !== undefined) book.title = title;
     // An empty author clears it.
     if (body.author !== undefined) book.author = String(body.author).trim() || undefined;
@@ -160,10 +184,12 @@ export const updateAqidah = async (req: Request<{ aqidahId: string }>, res: Resp
       await Chapter.deleteMany({ book: book._id });
       await saveChapters(book._id, chapters);
     }
+    // The pages were read from the old file.
+    if (sourceFileUrl) await BookPage.deleteMany({ book: book._id });
     await removeUploads(replacedFiles);
 
-    const saved = await Chapter.find({ book: book._id }).sort({ chapterNumber: 1 }).lean();
-    res.json({ ...book.toObject(), chapterCount: saved.length, chapters: saved.map(toChapterJson) });
+    res.json({ ...book.toObject(), ...(await chaptersAndPages(book._id)) });
+    if (readPdf) startPdfImport(book._id, sourceFileUrl!, readPdf.path);
   } catch (err) {
     console.error("updateAqidah failed:", err);
     await reject(500, "Failed to update book");
@@ -244,7 +270,99 @@ export const updateAqidahSection = async (
   }
 };
 
-// Removes the book, its chapters and its uploaded files.
+// Replaces one page read from the book's PDF. JSON body: { paragraphs: [{ text, align?, size?, indent?, color? }] }.
+// Each text is kept as written, line breaks included; empty paragraphs are dropped. The whole page is replaced, so a
+// layout field left out gets the body-text default (right-aligned, size 1, no indent, normal colour) rather than
+// keeping the OCR's: send each paragraph as GET returned it, with only its text changed. 409 while the PDF is read.
+export const updateAqidahPage = async (
+  req: Request<{ aqidahId: string; pageNumber: string }>,
+  res: Response,
+): Promise<void> => {
+  const { aqidahId } = req.params;
+  const pageNumber = Number(req.params.pageNumber);
+  const raw = req.body?.paragraphs;
+  const isNumber = (v: unknown, min: number, max: number) => typeof v === "number" && v >= min && v <= max;
+  const valid =
+    Array.isArray(raw) &&
+    raw.every(
+      (p) =>
+        typeof p?.text === "string" &&
+        (p.align === undefined || aligns.includes(p.align)) &&
+        (p.size === undefined || isNumber(p.size, 0.5, 3)) &&
+        (p.indent === undefined || isNumber(p.indent, 0, 0.5)) &&
+        (p.color === undefined || p.color === null || /^#[0-9a-f]{6}$/i.test(p.color)),
+    );
+  if (!valid) {
+    res.status(400).json({
+      error: "Body must be { paragraphs: [{ text, align?: left|right|center|justify, size?: 0.5-3, indent?: 0-0.5, color?: #rrggbb }] }",
+    });
+    return;
+  }
+  // Only line ends are normalised and the paragraph's outer whitespace trimmed; its lines stay as they are.
+  const paragraphs = (raw as PageParagraph[])
+    .map((p) => ({
+      text: p.text.replace(/\r\n?/g, "\n").trim(),
+      align: p.align ?? "right",
+      size: p.size ?? 1,
+      indent: p.indent ?? 0,
+      color: p.color ?? null,
+    }))
+    .filter((p) => p.text);
+  try {
+    const book = isValidObjectId(aqidahId) ? await Book.findOne({ _id: aqidahId, category: "aqidah" }).lean() : null;
+    // The reading replaces every page when it ends, which would lose this edit.
+    if (book?.importStatus === "reading") {
+      res.status(409).json({ error: "The PDF is still being read. Edit the page when it is done." });
+      return;
+    }
+    const page =
+      book && Number.isInteger(pageNumber)
+        ? await BookPage.findOneAndUpdate({ book: book._id, pageNumber }, { paragraphs }, { new: true }).lean()
+        : null;
+    if (!page) {
+      res.status(404).json({ error: "Page not found" });
+      return;
+    }
+    res.json(toPageJson(page));
+  } catch (err) {
+    console.error("updateAqidahPage failed:", err);
+    res.status(500).json({ error: "Failed to update page" });
+  }
+};
+
+// Replaces the book's chapters with its PDF pages, split where the editor marked headings. JSON body:
+// { marks: [{ page, paragraph, role: "chapter" | "section" }] }; `paragraph` is the 0-based index on the page, as
+// GET returns the pages. 409 while the PDF is read.
+export const convertAqidahPages = async (req: Request<{ aqidahId: string }>, res: Response): Promise<void> => {
+  const { aqidahId } = req.params;
+  const marks = parseMarks(req.body?.marks);
+  if (!marks) {
+    res.status(400).json({ error: 'Body must be { marks: [{ page, paragraph, role: "chapter" | "section" }] }' });
+    return;
+  }
+  try {
+    const book = isValidObjectId(aqidahId) ? await Book.findOne({ _id: aqidahId, category: "aqidah" }).lean() : null;
+    if (!book) {
+      res.status(404).json({ error: "Book not found" });
+      return;
+    }
+    if (book.importStatus === "reading") {
+      res.status(409).json({ error: "The PDF is still being read. Convert the pages when it is done." });
+      return;
+    }
+    const result = await convertMarkedPages(book._id, marks);
+    if (result.error !== undefined) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.json({ chapterCount: result.chapters.length, chapters: result.chapters });
+  } catch (err) {
+    console.error("convertAqidahPages failed:", err);
+    res.status(500).json({ error: "Failed to convert pages" });
+  }
+};
+
+// Removes the book, its chapters, its pages and its uploaded files.
 export const deleteAqidah = async (req: Request<{ aqidahId: string }>, res: Response): Promise<void> => {
   const { aqidahId } = req.params;
   try {
@@ -255,8 +373,8 @@ export const deleteAqidah = async (req: Request<{ aqidahId: string }>, res: Resp
       res.status(404).json({ error: "Book not found" });
       return;
     }
-    await Chapter.deleteMany({ book: book._id });
-    await removeUploads([book.coverUrl, book.sourceFileUrl]);
+    await Promise.all([Chapter.deleteMany({ book: book._id }), BookPage.deleteMany({ book: book._id })]);
+    await removeUploads([book.coverUrl, book.sourceFileUrl, book.docxUrl]);
     res.status(204).end();
   } catch (err) {
     console.error("deleteAqidah failed:", err);

@@ -61,7 +61,8 @@ export default function RootLayout({
       lang="en"
       className={`${geistMono.variable} ${notoNaskhArabic.variable} ${kantumruyPro.variable} ${battambang.variable} ${khmer.variable} h-full antialiased`}
     >
-      <body className="min-h-full">
+      {/* Browser extensions (e.g. Grammarly) add attributes to <body> before hydration. */}
+      <body className="min-h-full" suppressHydrationWarning>
         <TooltipProvider>
           <SidebarProvider>
             <AppSidebar />

@@ -1,6 +1,6 @@
 import type { Types } from "mongoose";
 import { Chapter } from "../models/Chapter";
-import { parseSections, type ChapterData, type Section } from "../services/chapters.service";
+import { parseSections, type ChapterData, type Section } from "./chapters.service";
 
 // `chapters` is a JSON string in form-data or an array in a JSON body: [{ title, content? }, ...].
 // Chapter order is the array order; each content is split into sections like a PDF's text.

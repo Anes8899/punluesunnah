@@ -8,10 +8,16 @@ mkdirSync(uploadsDir, { recursive: true });
 
 const allowedTypes: Record<string, string[]> = {
   cover: ["image/jpeg", "image/png", "image/webp"],
-  file: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  file: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/pdf"],
 };
 
-// Accepts an optional `cover` image and an optional `file` (.docx only, PDFs are refused) alongside the text fields.
+const bookExtensions = [".docx", ".pdf"];
+
+// True for a .docx; any other accepted book file is a PDF.
+export const isDocx = (file: Express.Multer.File): boolean =>
+  path.extname(file.originalname).toLowerCase() === ".docx" || file.mimetype === allowedTypes.file[0];
+
+// Accepts an optional `cover` image and an optional `file` (.docx or .pdf) alongside the text fields.
 export const uploadBook = multer({
   storage: multer.diskStorage({
     destination: uploadsDir,
@@ -20,8 +26,9 @@ export const uploadBook = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     // Without Word installed, browsers may send a .docx as "" or application/octet-stream, so trust the extension too.
-    const isDocx = file.fieldname === "file" && path.extname(file.originalname).toLowerCase() === ".docx";
-    if (allowedTypes[file.fieldname]?.includes(file.mimetype) || isDocx) cb(null, true);
+    const isBookFile =
+      file.fieldname === "file" && bookExtensions.includes(path.extname(file.originalname).toLowerCase());
+    if (allowedTypes[file.fieldname]?.includes(file.mimetype) || isBookFile) cb(null, true);
     else cb(new multer.MulterError("LIMIT_UNEXPECTED_FILE", file.fieldname));
   },
 }).fields([

@@ -3,6 +3,7 @@ import { FileText } from "lucide-react"
 
 import { BookThumb } from "@/components/book-card"
 import { DeleteBookButton } from "@/components/delete-book-button"
+import { ImportStatus } from "@/components/import-status"
 import { PageHeader, Progress } from "@/components/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { UploadBookSheet } from "@/components/upload-book-sheet"
@@ -47,7 +48,7 @@ export async function BookLibrary({
           Couldn&apos;t load books: {error}. Check that the back-end is running on port 4000, then reload.
         </Notice>
       ) : books.length === 0 ? (
-        <Notice>No {title} books yet. Use Upload book to add one from a Word file.</Notice>
+        <Notice>No {title} books yet. Use Upload book to add one from a Word or PDF file.</Notice>
       ) : (
         <div className="overflow-hidden rounded-md border bg-card">
           <table className="w-full text-sm">
@@ -81,6 +82,7 @@ export async function BookLibrary({
                         <span dir="auto" className="truncate text-muted-foreground">
                           {book.author || "No author"}
                         </span>
+                        <ImportStatus book={book} className="truncate text-xs" />
                       </div>
                     </div>
                   </td>
@@ -100,7 +102,7 @@ export async function BookLibrary({
                           href={book.sourceFileUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="Open the uploaded Word file"
+                          title="Open the uploaded file"
                           aria-label={`Open the uploaded file for ${book.title}`}
                           className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                         >

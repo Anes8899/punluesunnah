@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import LessonList from "@/app/components/LessonList";
+import UploadedBookPreview from "@/app/components/UploadedBookPreview";
+import { getUploadedAqidahBook, isUploadedBookId } from "@/server/books";
 import { lessonItems } from "@/lib/bookCollection";
 import { bookKey, getBook } from "@/content";
 import {
@@ -18,6 +20,13 @@ export default async function AqidahBookPage({
   params: Promise<{ bookId: string }>;
 }) {
   const { bookId } = await params;
+
+  // A book uploaded through the admin: preview its pages from the back-end.
+  if (isUploadedBookId(bookId)) {
+    const uploaded = await getUploadedAqidahBook(bookId);
+    if (!uploaded) notFound();
+    return <UploadedBookPreview book={uploaded} basePath="/aqidah" />;
+  }
   const book = getBook(bookKey("aqidah", Number(bookId)));
 
   if (!book) {

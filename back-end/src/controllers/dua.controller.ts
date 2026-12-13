@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { notImplemented } from "./notImplemented";
+import { notImplemented } from "../utils/notImplemented";
 
 export const listDuas = (req: Request<{ slug?: string }>, res: Response): void => {
   console.log("slug:", req.params.slug);

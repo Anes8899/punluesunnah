@@ -15,19 +15,26 @@ export type Section = {
 };
 export type ChapterData = { title: string; sections: Section[] };
 
-const stripTashkeel = (s: string) => s.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, "");
+export const stripTashkeel = (s: string) => s.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, "");
 
 // `\b` doesn't treat Arabic letters as word characters, so headings end at whitespace, a colon or the line end.
 const sectionHeading = /^(الفصل|المبحث|المطلب)(?=[\s:：]|$)/;
 const ordinals = "اولا|أولا|ثانيا|ثالثا|رابعا|خامسا|سادسا|سابعا|ثامنا|تاسعا|عاشرا";
-const numberedHeading = new RegExp(`^([0-9٠-٩]+\\s*[-–.)]|(${ordinals})\\s*[:：\\-–]?)`);
-// The marker itself ("1.", "١-", "أولاً:") is dropped from a numbered section's title.
-const numberedMarker = /^(?:[0-9٠-٩]+|\p{L}[\p{L}\p{M}]*)\s*[-–.):：]\s*/u;
+// Digits may be Western (1), Arabic-Indic (١) or Khmer (១).
+const numberedHeading = new RegExp(`^([0-9٠-٩០-៩]+\\s*[-–.)]|(${ordinals})\\s*[:：\\-–]?)`);
+// The marker itself ("1.", "١-", "១.", "أولاً:") is dropped from a numbered section's title.
+const numberedMarker = /^(?:[0-9٠-٩០-៩]+|\p{L}[\p{L}\p{M}]*)\s*[-–.):：]\s*/u;
 // "term: text" where the term is at most five words, e.g. "الطَّهَارَةُ لُغَةً: النَّظَافَةُ".
 const definitionLine = /^([^:：]{1,80}?)\s*[:：]\s*(.+)$/;
 
+// A lesson heading as in docs/book-template.docx: "មេរៀនទី១: ចំណងជើង (៤៥ នាទី)" or "សប្តាហ៍ទី១: …".
+// The label is dropped, as the .docx import does, so the title is "ចំណងជើង" with the note "៤៥ នាទី".
+const lessonLabel = /^(?:មេរៀន|សប្[តដ]ាហ៍)ទី\s*[0-9០-៩]+\s*[:：៖]\s*/;
+
 const sectionTitle = (line: string): string | null => {
   const plain = stripTashkeel(line);
+  const lesson = lessonLabel.exec(line);
+  if (lesson && line.length > lesson[0].length) return line.slice(lesson[0].length).trim();
   if (sectionHeading.test(plain)) return line;
   if (numberedHeading.test(plain)) return line.replace(numberedMarker, "").trim() || line;
   return null;

@@ -12,6 +12,16 @@ info:
     that currently returns `501 Not Implemented`; its request/response shapes are
     not defined yet and are marked as such below.
 
+    **Uploaded PDFs.** A PDF uploaded as a book's `file` (with no `chapters`) is read in the
+    background with OCR (Tesseract, Arabic and Khmer), one at a time. While it is read the book has
+    `importStatus: reading` and page progress; poll `GET /aqidah/{aqidahId}` until `importStatus` is gone
+    (or `failed`). The result is the book's `pages`: each page's text as printed, laid out as in the PDF
+    (alignment, size, indent, colour), with header/footer artwork left out. It is not split into chapters
+    until an editor marks the headings and calls `POST /aqidah/{aqidahId}/chapters/convert`.
+    When `ANTHROPIC_API_KEY` is set (see `.env.example`), the text of Arabic lines is transcribed by
+    Claude instead of Tesseract, which reads fully vowelled Arabic far better; this sends the Arabic line
+    images to the Anthropic API. Pages are edited with `PUT /aqidah/{aqidahId}/pages/{pageNumber}`.
+
     **Auth.** The API has no authentication. All endpoints, including writes, are public.
 
     **Errors.** Handled errors return JSON `{ "error": "<message>" }`. Unhandled
@@ -97,8 +107,10 @@ paths:
       operationId: createAqidah
       summary: Create an aqidah book
       description: |
-        Creates a book and its chapters from `chapters`. Without it, the book has no chapters.
-        A PDF `file` is only stored as the source file; its text is not read.
+        Creates a book and its chapters from `chapters`. With no `chapters`, the uploaded `file` is read:
+        - a **.docx** now: its chapters come from the Word document's headings, and the response has them;
+        - a **PDF** in the background after the response: the book is returned with `importStatus: reading`
+          and no chapters or pages, and gets its `pages` when the reading ends (see the API description).
 
         Each chapter's `content` is split into sections: lines starting with
         الفصل / المبحث / المطلب or a number/ordinal marker (`1.`, `١-`, `أولاً:`) start a
@@ -107,7 +119,8 @@ paths:
         untitled section.
 
         If creation fails part-way, the book and its chapters are removed (uploaded
-        files are kept on disk).
+        files are kept on disk). A PDF reading that fails later sets `importStatus: failed` and `importError`;
+        the book is kept.
       requestBody:
         required: true
         content:
@@ -115,7 +128,7 @@ paths:
             schema: { $ref: "#/components/schemas/CreateBookForm" }
             encoding:
               cover: { contentType: "image/jpeg, image/png, image/webp" }
-              file: { contentType: application/pdf }
+              file: { contentType: "application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document" }
           application/json:
             schema: { $ref: "#/components/schemas/CreateBookJson" }
             example:
@@ -147,10 +160,14 @@ paths:
     get:
       tags: [Aqidah]
       operationId: getAqidah
-      summary: Get an aqidah book with all chapters
+      summary: Get an aqidah book with all chapters and pages
+      description: |
+        The book with every chapter and section, and every page read from its PDF (`pages`, empty for a
+        book without one). Not paginated: a long OCR'd book returns all its pages. While a PDF is being read,
+        `importStatus` is `reading` with `importPagesDone` / `importPagesTotal`; poll this endpoint.
       responses:
         "200":
-          description: The book with every chapter and section.
+          description: The book with every chapter, section and page.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BookDetail" }
@@ -165,7 +182,12 @@ paths:
         - `title` cannot be empty.
         - An empty `author` clears it.
         - A new `cover` or `file` replaces the old one, and the old file is deleted from `/uploads`.
+          A new `file` also deletes the pages read from the old PDF.
         - `chapters` replaces **all** chapters (section edits and translations are lost).
+        - A new `file` with no `chapters` is read as on create: a .docx replaces the chapters now; a PDF is
+          read in the background (`importStatus: reading`) and then replaces the chapters and pages.
+        - New `chapters` or a new `file` stop a PDF reading still running for the old file: its result is
+          discarded.
 
         On any error the newly uploaded files are deleted and the book is unchanged
         (except that a failure after saving fields but while rewriting chapters is not rolled back).
@@ -176,7 +198,7 @@ paths:
             schema: { $ref: "#/components/schemas/UpdateBookForm" }
             encoding:
               cover: { contentType: "image/jpeg, image/png, image/webp" }
-              file: { contentType: application/pdf }
+              file: { contentType: "application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document" }
           application/json:
             schema: { $ref: "#/components/schemas/UpdateBookJson" }
             example:
@@ -184,7 +206,7 @@ paths:
               author: ""
       responses:
         "200":
-          description: The updated book with its chapters.
+          description: The updated book with its chapters and pages.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BookDetail" }
@@ -202,11 +224,79 @@ paths:
       tags: [Aqidah]
       operationId: deleteAqidah
       summary: Delete an aqidah book
-      description: Removes the book, all its chapters and its uploaded cover and PDF. Not reversible.
+      description: Removes the book, all its chapters and pages, and its uploaded cover, source file and any .docx written from it. Not reversible.
       responses:
         "204":
           description: Deleted.
         "404": { $ref: "#/components/responses/BookNotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /aqidah/{aqidahId}/chapters/convert:
+    parameters:
+      - $ref: "#/components/parameters/AqidahId"
+    post:
+      tags: [Aqidah]
+      operationId: convertAqidahPages
+      summary: Turn the book's PDF pages into chapters, split at marked headings
+      description: |
+        Builds chapters and sections from the book's `pages` and **replaces all** its chapters (section edits
+        and translations are lost). The pages are kept.
+
+        Each mark points at one paragraph (`page` = page number, `paragraph` = 0-based index in that page's
+        `paragraphs`, as `GET /aqidah/{aqidahId}` returns them) and makes it a chapter or section heading.
+        With `title`, only that part of the paragraph is the heading: text before it stays with the section
+        above, text after it opens the new chapter or section. Without it, the whole paragraph is the heading.
+
+        - Every paragraph that is not marked is body text of the section above it; body text that looks like
+          a heading stays body text.
+        - Paragraphs before the first chapter mark (cover, contents...) are left out.
+        - Body text between a chapter heading and its first section goes into an untitled section.
+        - A trailing "( ... )" in a section heading becomes the section's `note`.
+        - Each paragraph becomes one line of text: its line breaks and runs of spaces become single spaces.
+
+        If the marks don't fit the pages (400), nothing is changed. Rejected with 409 while the PDF is being read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConvertPages" }
+            example:
+              marks:
+                - { page: 1, paragraph: 0, role: chapter }
+                - { page: 1, paragraph: 3, role: section, title: "المبحث الأول" }
+                - { page: 4, paragraph: 2, role: chapter }
+      responses:
+        "200":
+          description: The book's new chapters.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chapterCount, chapters]
+                properties:
+                  chapterCount: { type: integer, minimum: 1 }
+                  chapters:
+                    type: array
+                    items: { $ref: "#/components/schemas/Chapter" }
+        "400":
+          description: Body does not match the expected shape, or the marks don't fit the pages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                badBody: { value: { error: 'Body must be { marks: [{ page, paragraph, role: "chapter" | "section" }] }' } }
+                noParagraph: { value: { error: Page 3 has no paragraph 7 } }
+                titleGone: { value: { error: 'The title "المبحث الأول" is no longer in its paragraph on page 1. Select it again.' } }
+                noChapter: { value: { error: Mark at least one paragraph as a chapter } }
+                sectionFirst: { value: { error: The section on page 1 comes before the first chapter } }
+                emptyTitle: { value: { error: Chapter 2 has an empty title } }
+        "404": { $ref: "#/components/responses/BookNotFound" }
+        "409":
+          description: The book's PDF is still being read.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: The PDF is still being read. Convert the pages when it is done. }
         "500": { $ref: "#/components/responses/ServerError" }
 
   /aqidah/{aqidahId}/chapters/{order}:
@@ -287,6 +377,70 @@ paths:
               example: { error: Section not found }
         "500": { $ref: "#/components/responses/ServerError" }
 
+  /aqidah/{aqidahId}/pages/{pageNumber}:
+    parameters:
+      - $ref: "#/components/parameters/AqidahId"
+      - name: pageNumber
+        in: path
+        required: true
+        description: Page number in the PDF, starting at 1.
+        schema: { type: integer, minimum: 1, example: 1 }
+    put:
+      tags: [Aqidah]
+      operationId: updateAqidahPage
+      summary: Replace the text of a page read from the book's PDF
+      description: |
+        Replaces **all** of the page's paragraphs, to fix OCR mistakes. Each `text` keeps its line breaks
+        (`\n`, one per printed line); `\r\n` becomes `\n` and outer whitespace is trimmed. Paragraphs with
+        empty text are dropped.
+
+        Layout fields left out get the body-text defaults (`right`, size 1, no indent, normal colour),
+        not the OCR's values: send each paragraph as `GET` returned it, changing only what you mean to.
+        The page's `textSize` is not changed.
+
+        Rejected with 409 while the book's PDF is being read, since the reading replaces every page when
+        it ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PageUpdate" }
+            example:
+              paragraphs:
+                - text: ការត្រៀមខ្លួនសម្រាប់ថ្ងៃលាចាកលោក
+                  align: center
+                  size: 1.45
+                  indent: 0
+                  color: "#ff0a0a"
+                - text: "فَيَا عِبَادَ اللَّهِ، اِتَّقُوا اللَّهَ"
+                  align: right
+      responses:
+        "200":
+          description: The updated page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookPage" }
+        "400":
+          description: Body does not match the expected shape, or a layout value is out of range.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error: "Body must be { paragraphs: [{ text, align?: left|right|center|justify, size?: 0.5-3, indent?: 0-0.5, color?: #rrggbb }] }"
+        "404":
+          description: Book or page not found (including a non-integer `pageNumber`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: Page not found }
+        "409":
+          description: The book's PDF is still being read.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: The PDF is still being read. Edit the page when it is done. }
+        "500": { $ref: "#/components/responses/ServerError" }
+
   # ---------------------------------------------------------------- Akhlaq
   /akhlaq:
     get:
@@ -315,7 +469,7 @@ paths:
             schema: { $ref: "#/components/schemas/BookFieldsForm" }
             encoding:
               cover: { contentType: "image/jpeg, image/png, image/webp" }
-              file: { contentType: application/pdf }
+              file: { contentType: "application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document" }
           application/json:
             schema:
               type: object
@@ -656,8 +810,31 @@ components:
           example: /uploads/3f2c9a1e-5b6d-4e8f-9a0b-1c2d3e4f5a6b.jpg
         sourceFileUrl:
           type: string
-          description: Path to the source PDF under `/uploads`. Omitted when there is none.
+          description: Path to the uploaded source file (.pdf or .docx) under `/uploads`. Omitted when there is none.
           example: /uploads/8a7b6c5d-4e3f-2a1b-0c9d-8e7f6a5b4c3d.pdf
+        docxUrl:
+          type: string
+          deprecated: true
+          description: |
+            Only on books whose PDF was read by an earlier version of the import: its OCR text as a .docx under
+            `/uploads`. No longer written; removed when the PDF is read again or replaced.
+        importStatus:
+          type: string
+          enum: [reading, failed]
+          description: |
+            `reading` while the uploaded PDF is being read in the background; `failed` if that failed (see
+            `importError`; a server restart during a reading also fails it). Omitted when no reading is running or failed.
+        importError:
+          type: string
+          description: "Why the PDF reading failed. Only with `importStatus: failed`."
+        importPagesDone:
+          type: integer
+          minimum: 0
+          description: Pages read so far, while `importStatus` is `reading`.
+        importPagesTotal:
+          type: integer
+          minimum: 1
+          description: The PDF's page count, while `importStatus` is `reading`.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         __v: { type: integer, description: Mongoose version key. }
@@ -674,12 +851,93 @@ components:
       allOf:
         - $ref: "#/components/schemas/BookSummary"
         - type: object
-          required: [chapters]
+          required: [chapters, pages]
           properties:
             chapters:
               type: array
               description: Chapters ordered by number.
               items: { $ref: "#/components/schemas/Chapter" }
+            pages:
+              type: array
+              description: Pages read from the book's PDF, ordered by number. Empty when the book has no PDF, or while it is read.
+              items: { $ref: "#/components/schemas/BookPage" }
+
+    BookPage:
+      type: object
+      description: One page of the book's PDF as OCR read it, laid out as printed.
+      required: [number, textSize, paragraphs]
+      properties:
+        number: { type: integer, minimum: 1, description: Page number in the PDF. }
+        textSize:
+          type: [number, "null"]
+          description: |
+            Height of the page's body text as a share of its text column's width, so a client can draw the
+            page at any width with lines breaking about where the PDF's do. `null` on pages read before it was kept.
+          example: 0.0419
+        paragraphs:
+          type: array
+          description: Top to bottom.
+          items: { $ref: "#/components/schemas/PageParagraph" }
+
+    PageParagraph:
+      type: object
+      required: [text, align, size, indent, color]
+      properties:
+        text:
+          type: string
+          description: The paragraph's lines as printed, joined with `\n`.
+        align:
+          type: string
+          enum: [left, right, center, justify]
+          description: As on the page. In a `justify` paragraph every line but the last runs edge to edge.
+        size:
+          type: number
+          minimum: 0.5
+          maximum: 3
+          description: Text size next to the page's body text of the same script (1). A heading might be 1.5.
+        indent:
+          type: number
+          minimum: 0
+          maximum: 0.5
+          description: First-line indent as a share of the text column's width.
+        color:
+          type: [string, "null"]
+          pattern: "^#[0-9a-fA-F]{6}$"
+          description: The text's colour when it is not black or grey (e.g. a red title); `null` for normal text.
+
+    ConvertPages:
+      type: object
+      required: [marks]
+      properties:
+        marks:
+          type: array
+          description: The paragraphs to make headings. At least one must be a chapter.
+          items:
+            type: object
+            required: [page, paragraph, role]
+            properties:
+              page: { type: integer, description: Page number. }
+              paragraph: { type: integer, minimum: 0, description: 0-based index in the page's `paragraphs`. }
+              role: { type: string, enum: [chapter, section] }
+              title:
+                type: string
+                description: The part of the paragraph that is the heading. Runs of spaces are made single before it is looked for.
+
+    PageUpdate:
+      type: object
+      required: [paragraphs]
+      properties:
+        paragraphs:
+          type: array
+          items:
+            type: object
+            required: [text]
+            properties:
+              text: { type: string }
+              align: { type: string, enum: [left, right, center, justify], default: right }
+              size: { type: number, minimum: 0.5, maximum: 3, default: 1 }
+              indent: { type: number, minimum: 0, maximum: 0.5, default: 0 }
+              color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$", default: null }
 
     Chapter:
       type: object
@@ -706,10 +964,14 @@ components:
       description: |
         `*Km` fields are the Khmer translation; an empty string means not translated yet.
         `paragraphsKm` always has the same length as `paragraphs`.
-      required: [id, title, titleKm, definitions, paragraphs, paragraphsKm]
+      required: [id, title, note, titleKm, definitions, paragraphs, paragraphsKm]
       properties:
         id: { type: string, description: '"<chapter>.<section>"', example: "1.1" }
         title: { type: string, description: Empty for the text before a chapter's first section heading. }
+        note:
+          type: [string, "null"]
+          description: 'Text from a trailing "( ... )" in the heading, split off the title; null when there is none.'
+          example: ៤៥ នាទី
         titleKm: { type: string }
         definitions:
           type: array
@@ -775,7 +1037,9 @@ components:
         file:
           type: string
           format: binary
-          description: Optional source PDF, max 50 MB.
+          description: |
+            Optional source file, .pdf or .docx, max 50 MB. With no `chapters`, it is read into the book
+            (a .docx into chapters now, a PDF into pages in the background).
 
     CreateBookForm:
       allOf:

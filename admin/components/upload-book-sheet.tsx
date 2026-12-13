@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useActionState, useEffect, useRef, useState } from "react"
 import { Plus, Upload, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -22,11 +22,15 @@ type ChapterDraft = { title: string; content: string }
 export function UploadBookSheet({ category, title }: { category: BookCategory; title: string }) {
   const [open, setOpen] = useState(false)
   const [chapters, setChapters] = useState<ChapterDraft[]>([])
+  const [bookFile, setBookFile] = useState<File | null>(null)
+  const [coverFile, setCoverFile] = useState<File | null>(null)
   const [state, action, pending] = useActionState<UploadState, FormData>(async (_prev, formData) => {
     const result = await uploadBook(category, formData)
     if (result.ok) {
       setOpen(false)
       setChapters([])
+      setBookFile(null)
+      setCoverFile(null)
     }
     return result
   }, { ok: false })
@@ -54,14 +58,20 @@ export function UploadBookSheet({ category, title }: { category: BookCategory; t
             <Input id="author" name="author" />
           </Field>
           <Field label="Cover image" htmlFor="cover" hint="JPG, PNG or WebP">
-            <Input id="cover" name="cover" type="file" accept="image/jpeg,image/png,image/webp" />
+            <FileDrop
+              id="cover"
+              accept="image/jpeg,image/png,image/webp"
+              file={coverFile}
+              onFile={setCoverFile}
+              preview
+            />
           </Field>
-          <Field label="Book file" htmlFor="file" hint="Word (.docx), up to 50 MB">
-            <Input
+          <Field label="Book file" htmlFor="file" hint="Word (.docx) or PDF, up to 50 MB. A PDF is read with text recognition after upload, which takes a few seconds per page.">
+            <FileDrop
               id="file"
-              name="file"
-              type="file"
-              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,application/pdf"
+              file={bookFile}
+              onFile={setBookFile}
             />
           </Field>
 
@@ -120,6 +130,77 @@ export function UploadBookSheet({ category, title }: { category: BookCategory; t
         </form>
       </SheetContent>
     </Sheet>
+  )
+}
+
+function FileDrop({
+  id,
+  accept,
+  file,
+  onFile,
+  preview = false,
+}: {
+  id: string
+  accept: string
+  file: File | null
+  onFile: (file: File | null) => void
+  /** Show the chosen image inside the box instead of the + icon. */
+  preview?: boolean
+}) {
+  // The preview is made when a file is picked and remembers which file it is for,
+  // so it disappears on its own when the parent clears or replaces the file.
+  const [shown, setShown] = useState<{ file: File; url: string } | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const previewUrl = shown && shown.file === file ? shown.url : null
+
+  // Free the old blob URL when a new one replaces it or the box unmounts.
+  useEffect(() => () => {
+    if (shown) URL.revokeObjectURL(shown.url)
+  }, [shown])
+
+  const handleChange = (picked: File | null) => {
+    onFile(picked)
+    if (preview) setShown(picked ? { file: picked, url: URL.createObjectURL(picked) } : null)
+  }
+
+  return (
+    // The real input covers the box invisibly, so clicking and dropping a file both work.
+    <div className="relative flex h-32 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-dashed border-input text-muted-foreground transition-colors hover:bg-muted/50 has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+      {previewUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- local blob URL; next/image can't optimise it
+        <img src={previewUrl} alt={file?.name ?? ""} className="h-full w-full object-contain p-2" />
+      ) : (
+        <>
+          <Plus className="size-6" />
+          <span className="max-w-full truncate px-3 text-sm">{file?.name ?? "Choose or drop a file"}</span>
+        </>
+      )}
+      <input
+        ref={inputRef}
+        id={id}
+        name={id}
+        type="file"
+        accept={accept}
+        onChange={(e) => handleChange(e.target.files?.[0] ?? null)}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      />
+      {file && (
+        // Sits above the invisible input so clicking it removes the file instead of opening the picker.
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          aria-label={`Remove ${file.name}`}
+          onClick={() => {
+            if (inputRef.current) inputRef.current.value = ""
+            handleChange(null)
+          }}
+          className="absolute top-2 right-2 z-10"
+        >
+          <X />
+        </Button>
+      )}
+    </div>
   )
 }
 

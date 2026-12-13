@@ -1,6 +1,6 @@
 import mammoth from "mammoth";
 import { docxAdapter, toTextBlocks, type MammothNode, type NormalizedDocument, type TextBlock } from "../adapters";
-import { parseSections, splitTitle, type ChapterData, type HeadingLine } from "./chapters.service";
+import { parseSections, splitTitle, stripTashkeel, type ChapterData, type HeadingLine } from "./chapters.service";
 
 export type DocxHtmlResult = {
   html: string;
@@ -103,8 +103,6 @@ const htmlToBlocks = (html: string): TextBlock[] => {
 
 // A cell holding only a row number ("១", "1", "٣.", "2)"), which is not part of the title.
 const numberCell = /^[0-9០-៩٠-٩]+\s*[.)\-–]?$/;
-
-const stripTashkeel = (s: string) => s.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, "");
 
 // A leading label such as "សប្តាហ៍ទី១:" or "Week 1:" in front of a heading.
 const leadingLabel = /^[^:：]{1,30}[:：]\s*/;

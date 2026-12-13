@@ -1,8 +1,11 @@
+// Must stay first: loads .env before other modules read process.env.
+import "./config/env";
 import express, { type ErrorRequestHandler } from "express";
 import multer from "multer";
 import { connectDB } from "./config/db";
 import { uploadsDir } from "./middleware/uploadBook";
 import routes from "./routes";
+import { failInterruptedImports } from "./services/pdfImport.service";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -22,6 +25,7 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
 app.use(errorHandler);
 
 connectDB()
+  .then(() => failInterruptedImports())
   .then(() => {
     app.listen(port, () => {
       console.log(`API listening on http://localhost:${port}`);

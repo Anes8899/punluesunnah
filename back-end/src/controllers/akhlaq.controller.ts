@@ -1,12 +1,13 @@
 import type { Request, Response } from "express";
 import { Book } from "../models/Book";
-import { listBooksByCategory } from "./listBooksByCategory";
-import { notImplemented } from "./notImplemented";
+import { listBooksByCategory } from "../services/book.service";
+import { notImplemented } from "../utils/notImplemented";
 
 type UploadedFiles = Partial<Record<"cover" | "file", Express.Multer.File[]>>;
 
-export const listAkhlaq = (_req: Request, res: Response): Promise<void> =>
-  listBooksByCategory("akhlaq", res);
+export const listAkhlaq = async (_req: Request, res: Response): Promise<void> => {
+  res.json(await listBooksByCategory("akhlaq"));
+};
 
 export const listAkhlaqReferences = (_req: Request, res: Response): void => {
   notImplemented(res);
